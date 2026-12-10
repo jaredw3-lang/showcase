@@ -1,0 +1,21 @@
+{% for c in changes %}
+<div class="card review">
+  <div class="what">{{ c.what }}</div>
+  <p>{{ c.text }}</p>
+  {% if c.payload.note %}<p class="muted small">New note: {{ c.payload.note }}</p>{% endif %}
+  <div class="actions">
+    <form method="post" action="{{ url_for('change_action', change_id=c.id, action='keep') }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn primary sm">Change the program</button></form>
+    <form method="post" action="{{ url_for('change_action', change_id=c.id, action='dismiss') }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn ghost sm">Dismiss</button></form>
+  </div>
+</div>
+{% endfor %}
+{% for l in learnings %}
+<div class="card review learn">
+  <div class="what">Learning: {{ l.title }}</div>
+  <ul>{% for line in l.body.splitlines() if line.strip() %}<li>{{ line }}</li>{% endfor %}</ul>
+  <div class="actions">
+    <form method="post" action="{{ url_for('learning_action', learning_id=l.id, action='keep') }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn primary sm">Keep</button></form>
+    <form method="post" action="{{ url_for('learning_action', learning_id=l.id, action='dismiss') }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn ghost sm">Dismiss</button></form>
+  </div>
+</div>
+{% endfor %}

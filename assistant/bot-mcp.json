@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "botchrome": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.82", "--cdp-endpoint", "http://127.0.0.1:9334"]
+    }
+  }
+}

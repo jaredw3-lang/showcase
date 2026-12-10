@@ -1,0 +1,19 @@
+{# The Tell Claude box, Alex's and Sam's: answered on the page by
+   assistant.py, not by the Telegram bot. `context` tells the assistant what's on screen. #}
+{% macro ask_box(context, placeholder) %}
+  <div class="card pad ask-box" data-context="{{ context }}" data-url="{{ url_for('assistant_ask') }}">
+    <label>Tell Claude what to change</label>
+    <div class="ask-thread"></div>
+    <textarea rows="2" placeholder="{{ placeholder }}"></textarea>
+    <div style="margin-top:10px"><button class="primary" type="button">Tell Claude</button>
+      <span class="ask-status note"></span></div>
+    {% set recent = A.recent(g.db) %}
+    {% if recent %}
+      <details class="ask-recent">
+        <summary>Recent changes</summary>
+        <ul>{% for r in recent %}<li>{{ r.detail }} <span class="note">· {{ r.at[5:16]|replace('T', ' ') }}</span></li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+  </div>
+  <script src="{{ url_for('static', filename='ask.js') }}" defer></script>
+{% endmacro %}

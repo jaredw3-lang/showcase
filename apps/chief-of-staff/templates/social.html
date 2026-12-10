@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "_ask_box.html" import ask_box with context %}
+{% from "_event_form.html" import event_form %}
+{% block title %}Social{% endblock %}
+{% block heading %}Social{% endblock %}
+{% block subheading %}
+  <div class="sub">Plans with friends, from the shared calendar ({{ calendar_name }}) and reservation and ticket emails.</div>
+{% endblock %}
+
+{% macro who_button(e, who) %}
+  <form method="post" action="{{ url_for('social_who', event_id=e.id) }}" class="inline">
+    <input type="hidden" name="who" value="{{ who }}">
+    <button type="submit" class="mini who-pick who-{{ who }} {{ 'on' if e.who == who }}">{{ who_label[who] }}</button>
+  </form>
+{% endmacro %}
+
+{% macro small_post(endpoint, e, name, value, label) %}
+  <form method="post" action="{{ url_for(endpoint, event_id=e.id) }}" class="inline">
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    <button type="submit" class="mini">{{ label }}</button>
+  </form>
+{% endmacro %}
+
+{% block content %}
+
+<div class="who-legend">
+  <span><i class="dot who-both"></i>Both</span>
+  <span><i class="dot who-sam"></i>Sam</span>
+  <span><i class="dot who-alex"></i>Alex</span>
+</div>
+
+{% if groups %}
+<section>
+  <div class="card social-table">
+    <div class="srow shead"><span class="sdate">Date</span><span class="sday">Day</span><span class="stime">Time</span><span>What</span><span>Where</span></div>
+    {% for head, rows in groups %}
+      <div class="sgroup"><span>{{ head }} <span class="n">{{ rows|length }}</span></span></div>
+      {% for e in rows %}
+        {% set c = S.cells(e) %}
+        <details class="sevent who-{{ e.who }} {{ 'cancelled' if e.status == 'cancelled' }}" id="e{{ e.id }}">
+          <summary class="srow">
+            <span class="sdate">{{ c.date }}</span>
+            <span class="sday">{{ c.day }}</span>
+            <span class="stime">{{ c.time }}</span>
+            <span class="swhat">{{ e.title }}{% if e.source != 'calendar' %} <i class="soff" title="not on the calendar">✉︎</i>{% endif %}</span>
+            <span class="swhere">{{ S.short_place(e.place) }}</span>
+          </summary>
+          <div class="spanel">
+            <div class="meta">
+              <span>{{ S.when_line(e) }}</span>
+              {% if e.place %}<span><a href="https://maps.apple.com/?q={{ e.place|replace('\n', ' ')|urlencode }}" target="_blank" rel="noopener">{{ e.place|replace('\n', ', ') }}</a></span>{% endif %}
+              {% if e.confirmation %}<span>Confirmation <b>{{ e.confirmation }}</b></span>{% endif %}
+              {% if e.source != 'calendar' %}<span class="tag">not on the calendar</span>{% endif %}
+            </div>
+            {% if e.details %}<div class="notes">{{ e.details }}</div>{% endif %}
+            {% if e.change_note %}<div class="notes warn">{{ e.change_note }}</div>{% endif %}
+            <div class="notes">Whose: {{ who_button(e, 'both') }}{{ who_button(e, 'sam') }}{{ who_button(e, 'alex') }}</div>
+            <div class="notes">
+              {% if e.status == 'cancelled' %}{{ small_post('social_status', e, 'status', 'on', 'Back on') }}
+              {% else %}{{ small_post('social_status', e, 'status', 'cancelled', 'Cancelled') }}{% endif %}
+              {% if e.source == 'calendar' %}{{ small_post('social_counts', e, 'social', '0', 'Not a social plan') }}{% endif %}
+              {% if e.source_ref %}<a href="{{ T.gmail_link(e.source_ref) }}" target="_blank" rel="noopener">From email</a>{% endif %}
+            </div>
+            {% if e.repeats %}
+              <p class="note">A repeating event: change its time or place in the Calendar app.</p>
+            {% else %}
+              {% call event_form(e, url_for('social_save', event_id=e.id), 'Save') %}
+                <label>Details (kept here, not on the calendar)</label>
+                <input type="text" name="details" value="{{ e.details or '' }}" placeholder="Party of 4, seats, dress code…">
+              {% endcall %}
+              {% if e.source == 'calendar' %}
+                <p class="note" style="margin-top:6px">Name, time and place changes go to the shared calendar too.</p>
+              {% endif %}
+            {% endif %}
+            {% if e.source == 'calendar' and not e.repeats %}
+              <form method="post" action="{{ url_for('social_delete', event_id=e.id) }}" style="margin-top:8px"
+                    onsubmit="return confirm('Delete this from the shared calendar? It disappears from Sam\'s phone too.')">
+                <button class="danger" type="submit">Delete from calendar</button>
+              </form>
+            {% elif e.source != 'calendar' %}
+              <form method="post" action="{{ url_for('social_push', event_id=e.id) }}" class="inline" style="margin-top:8px">
+                <button type="submit" class="mini">Put on calendar</button>
+              </form>
+              <form method="post" action="{{ url_for('social_delete', event_id=e.id) }}" class="inline"
+                    onsubmit="return confirm('Remove this from Social?')">
+                <button class="mini" type="submit">Remove</button>
+              </form>
+            {% endif %}
+          </div>
+        </details>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section><div class="card"><div class="empty">Nothing social coming up.</div></div></section>
+{% endif %}
+
+<section>
+  {{ ask_box('Social tab', "e.g. Priya's party is just me. Or: add drinks with Dana Thursday 6pm.") }}
+</section>
+
+<section>
+  <details class="fold">
+    <summary>Add a plan by hand</summary>
+    <div class="card pad">
+      {% call event_form(none, url_for('social_add'), 'Add', whose=true) %}
+        <label>Details</label><input type="text" name="details">
+        <label class="check"><input type="checkbox" name="on_calendar" value="1" checked> Put it on the shared calendar too</label>
+      {% endcall %}
+    </div>
+  </details>
+</section>
+
+{% if not_social %}
+<section>
+  <details class="fold">
+    <summary>Calendar entries not counted as social <span class="n">{{ not_social|length }}</span></summary>
+    <div class="card">
+      {% for e in not_social %}
+        <div class="item" id="e{{ e.id }}">
+          <div class="body">
+            <span class="title">{{ e.title }}</span>
+            <div class="meta"><span>{{ S.when_line(e) }}</span>
+              <span>{{ small_post('social_counts', e, 'social', '1', "It's social") }}</span></div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{% if viewer != 'sam' %}
+<section>
+  <form method="post" action="{{ url_for('social_scan') }}" class="quick">
+    <input type="hidden" name="days" value="7">
+    <button type="submit">Check calendar and email now</button>
+  </form>
+  <p class="note" style="margin-top:8px">
+    Calendar {% if synced_at %}read {{ synced_at[:16]|replace('T', ' ') }}{% else %}not read yet{% endif %};
+    email {% if scanned_at %}checked {{ scanned_at[:16]|replace('T', ' ') }}{% else %}not checked yet{% endif %}.
+    The calendar is re-read whenever this page opens (and every 10 minutes); email every evening at 5pm. The Telegram bot reads the same list.
+  </p>
+</section>
+{% endif %}
+
+{% endblock %}

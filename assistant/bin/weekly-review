@@ -1,0 +1,22 @@
+#!/bin/zsh
+# Weekly (launchd com.assistant.weekly, Sunday 10am): starts a Claude session
+# that reviews the past week: stale notes, project cards, instructions, and
+# what frustrated Alex. It fixes the obvious things itself and leaves
+# numbered suggestions. It runs in tmux session `weekly-review` with Remote
+# Control on, so Alex can reply in the Claude app ("Weekly review <date>").
+# Prompt: weekly-review-prompt.md. Reports go to ~/ai-memory/reviews/.
+REPO=${0:A:h:h}
+S=weekly-review
+DAY=$(date +%F)
+OUT="$HOME/Library/Logs/assistant-weekly"
+mkdir -p "$OUT"
+echo "== $(date '+%F %T') weekly review"
+cd "$HOME/ai-memory" && { git add -A && git commit -qm "Before weekly review $DAY" || true; }
+"$REPO/bin/week-digest" --days 7 > "$OUT/digest-$DAY.md"
+prompt="$OUT/prompt-$DAY.md"
+{ cat "$REPO/weekly-review-prompt.md"; echo
+  echo "Today: $DAY. This week's digest of Alex's messages: $OUT/digest-$DAY.md"; } > "$prompt"
+tmux kill-session -t $S 2>/dev/null   # last week's, if still open
+tmux new-session -d -s $S -x 200 -y 50 -c "$HOME/code" \
+  "claude --permission-mode auto --remote-control 'Weekly review $DAY' \"\$(cat '$prompt')\""
+echo "started $S"

@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }}{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  {# The shopping lists used to be reachable only from a link BELOW the recipes,
+     which on a library this size meant scrolling past everything you own to get
+     to the list you're holding in a shop. The topbar is sticky, so here it is
+     always one tap away. Icon-only because four words don't fit on a phone. #}
+  <a class="btn btn-quiet btn-sm icon" href="{{ url_for('shopping_history') }}"
+     title="Shopping lists" aria-label="Shopping lists">🛒</a>
+  <a class="btn btn-quiet btn-sm icon" href="{{ url_for('dinners') }}"
+     title="Dinners" aria-label="Dinners">🍽</a>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('plan_page') }}">What to make</a>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('import_page') }}">Import</a>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('add') }}">+ Add</a>
+{% endblock %}
+
+{% block content %}
+
+<form class="searchbar" method="get" action="{{ url_for('library') }}">
+  <input type="search" name="q" value="{{ search }}"
+         placeholder="{{ 'What do you feel like? “light chicken dinner”, “cozy soup”…' if find_available
+                        else 'Search dishes, ingredients, cookbooks…' }}"
+         autocomplete="off">
+</form>
+{% if ranked and recipes %}
+  <p class="rankhint">Best fits for “{{ search }}” first.</p>
+{% endif %}
+
+{# ONE row of navigation, by what kind of dish it is, plus Favorites.
+
+   This replaced meal-of-day tabs with a weeknight/weekend sub-row and a chip row
+   of five filters plus every source. Dinner alone held half the library, so the
+   tabs narrowed nothing while the rows beneath them narrowed too much — three
+   competing axes for 150 recipes. Search still spans everything. #}
+<nav class="tabs">
+  <a class="tab {{ 'on' if not meal and not filt }}"
+     href="{{ url_for('library', q=search or None) }}">All</a>
+  {% for key, label in meals %}
+    {% if meal_counts[key] or meal == key %}
+      <a class="tab {{ 'on' if meal == key }}"
+         href="{{ url_for('library', meal=key, q=search or None) }}">
+        {{ label }} <span class="n">{{ meal_counts[key] }}</span>
+      </a>
+    {% endif %}
+  {% endfor %}
+  {# These two cut ACROSS the kinds rather than being one of them — a veggie
+     curry is still a Main and shows in both places — so they sit at the end,
+     after a gap, instead of competing in the same list. #}
+  <a class="tab cross {{ 'on' if filt == 'veggie' }}"
+     href="{{ url_for('library', filter='veggie', q=search or None) }}">
+    🥬 Veggie meals <span class="n">{{ counts['veggie'] }}</span>
+  </a>
+  <a class="tab cross {{ 'on' if filt == 'fav' }}"
+     href="{{ url_for('library', filter='fav', q=search or None) }}">
+    ★ Favorites <span class="n">{{ counts['fav'] }}</span>
+  </a>
+</nav>
+
+{% if recipes %}
+  {# Ticking recipes builds a combined shopping list — the bar appears on first tick.
+     Picks survive searching and filtering (see app.js): anything ticked under an
+     earlier search comes back as a hidden field in #carried, so the list is built
+     from everything you ticked, not just what the current view happens to show. #}
+  <form id="shopform" method="post" action="{{ url_for('new_shopping_list') }}">
+  <div id="carried" hidden></div>
+  <div class="recipe-list">
+    {% for r in recipes %}
+      <div class="recipe-card">
+        <label class="pick" title="Add to shopping list">
+          <input type="checkbox" name="id" value="{{ r.id }}">
+        </label>
+        <a class="hit" href="{{ url_for('recipe', recipe_id=r.id) }}">
+          {% if r.thumb %}
+            <img class="thumb" src="{{ url_for('media_file', key=r.thumb) }}" alt="">
+          {% else %}
+            <div class="thumb">🍳</div>
+          {% endif %}
+          <div class="body">
+            <h3>{{ r.title }}</h3>
+            <div class="source">{{ r | source_line }}</div>
+            <div class="meta">
+              {% if r.cook_count %}
+                <span>Cooked {{ r.cook_count }}×</span>
+                <span>Last {{ r.last_cooked | day }}</span>
+              {% else %}
+                <span>Not cooked yet</span>
+              {% endif %}
+              {% if r.time_minutes %}<span>{{ r.time_minutes }} min</span>{% endif %}
+              {% if r.calories_per_serving %}
+                {# The ~ carries the whole distinction here; there's no room for
+                   a label on a card, and dropping it would present a guess as fact. #}
+                <span class="kcal-inline"
+                      title="{{ {'site':'As published','manual':'Set by you'}.get(r.calories_source, 'Estimated from the ingredients') }}">
+                  {%- if r.calories_source == 'estimated' %}~{% endif -%}
+                  {{ r.calories_per_serving }} cal</span>
+              {% endif %}
+              {% if r.satfat_per_serving is not none %}
+                <span class="sf-inline{{ ' high' if r.satfat_per_serving >= satfat_high }}"
+                      title="Saturated fat per serving{{ {'site':', as published','manual':', set by you'}.get(r.satfat_source, ', estimated from the ingredients') }}">
+                  {%- if r.satfat_source == 'estimated' %}~{% endif -%}
+                  {{ '%g' % r.satfat_per_serving }}g sat fat</span>
+              {% endif %}
+              {% if r.best_rating %}<span class="stars">{{ "★" * r.best_rating }}</span>{% endif %}
+            </div>
+          </div>
+        </a>
+        <button class="want {{ 'on' if r.want_to_make }}" type="submit"
+                formmethod="post" formaction="{{ url_for('toggle_want', recipe_id=r.id) }}"
+                title="{{ 'A favorite' if r.want_to_make else 'Make this a favorite' }}"
+                aria-label="Toggle favorite">{{ '★' if r.want_to_make else '☆' }}</button>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div id="shopbar" hidden>
+    <span><b class="n">0</b> selected<span class="elsewhere"></span></span>
+    <button type="button" class="btn btn-quiet btn-sm" id="clearpick">Clear</button>
+    <button type="submit" class="btn btn-primary btn-sm">Make a list →</button>
+  </div>
+  </form>
+
+{% elif search %}
+  <div class="empty">
+    <p>Nothing {{ 'fits' if ranked else 'matches' }} “{{ search }}”.</p>
+    <a class="btn" href="{{ url_for('library') }}">Clear search</a>
+  </div>
+
+{% elif meal or filt or search %}
+  <div class="empty">
+    <p>Nothing here yet.</p>
+    <a class="btn" href="{{ url_for('library') }}">Show everything</a>
+  </div>
+
+{% else %}
+  <div class="empty">
+    <div class="big">🍳</div>
+    <p>Nothing here yet.<br>Add the first dish and start building the record.</p>
+    <a class="btn btn-primary" href="{{ url_for('add') }}">Add a recipe</a>
+  </div>
+{% endif %}
+
+{% endblock %}

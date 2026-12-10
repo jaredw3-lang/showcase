@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chief of Staff</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="wrap" style="max-width:340px;padding-top:16vh">
+  <h1 style="font-size:20px;margin-bottom:4px">Chief of Staff</h1>
+  <p class="note" style="margin-top:0">Password, please.</p>
+  <div class="card pad">
+    <form method="post">
+      <input type="password" name="password" autofocus autocomplete="current-password"
+             aria-label="Password">
+      <div style="margin-top:12px"><button class="primary" type="submit">Enter</button></div>
+      {% if error %}<p class="note" style="color:var(--late);margin-bottom:0">{{ error }}</p>{% endif %}
+    </form>
+  </div>
+</div>
+</body>
+</html>

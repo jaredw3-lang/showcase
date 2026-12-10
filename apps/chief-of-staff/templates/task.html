@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }}{% endblock %}
+{% block heading %}{{ task.title }}{% endblock %}
+{% block subheading %}
+  <div class="sub">
+    {{ task.status }}
+    {%- if task.due_date %} · {{ 'due ' if task.hard }}{{ task.due_date|nice_date }}{% endif %}
+    {%- if not task.due_date %} · no date{% endif %}
+    {%- if task.defer_count %} · moved {{ task.defer_count }}×{% endif %}
+  </div>
+{% endblock %}
+
+{% import "_macros.html" as m with context %}
+
+{% block content %}
+
+{% if parent %}
+  <p class="note">A step of
+    <a href="{{ url_for('task_detail', task_id=parent.id) }}">{{ parent.title }}</a>.</p>
+{% endif %}
+
+<section>
+  <div class="card pad">
+    <form method="post" action="{{ url_for('task_action', task_id=task.id, action='edit') }}">
+      <label for="title">Title</label>
+      <input id="title" type="text" name="title" value="{{ task.title }}" required>
+
+      <div class="row">
+        <div>
+          <label for="due_date">Date</label>
+          <input id="due_date" type="date" name="due_date" value="{{ task.due_date or '' }}">
+        </div>
+        <div>
+          <label for="due_time">Time</label>
+          <input id="due_time" type="time" name="due_time" value="{{ task.due_time or '' }}">
+        </div>
+        <div>
+          <label for="area">Area</label>
+          <select id="area" name="area">
+            <option value="">—</option>
+            {% for a in AREAS %}
+              <option value="{{ a }}" {{ 'selected' if task.area == a }}>{{ a }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="est_minutes">Minutes</label>
+          <input id="est_minutes" type="number" name="est_minutes" min="1" max="1440"
+                 value="{{ task.est_minutes or '' }}" placeholder="—">
+        </div>
+      </div>
+
+      <label for="notes">Notes</label>
+      <textarea id="notes" name="notes">{{ task.notes or '' }}</textarea>
+
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+        <input type="checkbox" name="priority" style="width:auto"
+               {{ 'checked' if task.priority }}>
+        Must happen today
+      </label>
+      {# Hard: missing the date makes it Overdue, in red. Soft: it just rolls
+         forward onto today. #}
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
+        <input type="checkbox" name="hard" style="width:auto"
+               {{ 'checked' if task.hard }}>
+        Hard deadline (goes red if missed)
+      </label>
+
+      <div style="margin-top:14px"><button class="primary" type="submit">Save</button></div>
+    </form>
+  </div>
+</section>
+
+{# A project is not something you can sit down and do, so while it has open
+   steps it does not appear on Today or in a nudge at all — the next step does.
+   That is why this section exists: it is the only place the project is whole. #}
+<section id="steps">
+  <h2>Steps
+    {%- if steps %} <span class="n">{{ done_steps }} of {{ steps|length }}</span>{% endif %}
+  </h2>
+  <div class="card">
+    {% for s in steps %}{{ m.task_row(s) }}{% endfor %}
+    {% if not steps %}
+      <div class="empty">
+        No steps. If you keep pushing this, the reason is usually that there
+        isn’t a single thing you could sit down and do — name that thing here.
+      </div>
+    {% endif %}
+  </div>
+  <div style="margin-top:10px">{{ m.add_box(step_for=task.id) }}</div>
+  {% if steps and task.status == 'open' %}
+    <p class="note">This stays off Today and out of every nudge until its open
+      steps are done. Ticking the last step does not tick this — you do.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Actions</h2>
+  <div class="card pad stack">
+    {% if task.status == 'open' %}
+      <form method="post" action="{{ url_for('task_action', task_id=task.id, action='done') }}">
+        <button class="primary">Mark done</button>
+      </form>
+      <form method="post" action="{{ url_for('task_action', task_id=task.id, action='defer') }}" class="row tight">
+        <button name="to" value="tomorrow">Do it tomorrow instead</button>
+        <button name="to" value="week">Do it next week instead</button>
+      </form>
+      {% if task.hard %}
+        <p class="note">This is a hard deadline. Moving it moves the deadline.</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('task_action', task_id=task.id, action='drop') }}">
+        <button class="danger">Decide not to do it</button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('task_action', task_id=task.id, action='reopen') }}">
+        <button>Reopen</button>
+      </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('task_action', task_id=task.id, action='delete') }}"
+          onsubmit="return confirm('Delete this permanently? “Not doing it” keeps the record.')">
+      <button class="danger">Delete permanently</button>
+    </form>
+  </div>
+</section>
+
+<section>
+  <h2>History</h2>
+  <div class="card pad note">
+    <div>Added {{ task.created_at[:16]|replace('T', ' ') }}</div>
+    {% if task.done_at %}<div>Closed {{ task.done_at[:16]|replace('T', ' ') }}</div>{% endif %}
+    {% if task.defer_count %}
+      <div>Moved to a later day {{ task.defer_count }} time(s)</div>
+    {% endif %}
+    {% if task.snoozed_until %}<div>Hidden from lists until {{ task.snoozed_until }}</div>{% endif %}
+    {% if task.source == 'email' %}<div>Created from an email suggestion you accepted</div>{% endif %}
+    {% if template %}
+      <div>Repeats: {{ rule }} —
+        <a href="{{ url_for('recurring') }}">{{ template.title }}</a></div>
+    {% endif %}
+  </div>
+</section>
+
+<p class="center"><a href="{{ url_for('today') }}">← Back to today</a></p>
+
+{% endblock %}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Deploy on merge: runs mac/deploy.sh every 5 minutes. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.example.deploy</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/YOU/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>/Users/YOU/code/example</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/YOU/code/example/mac/deploy.sh</string>
+	</array>
+	<key>StartInterval</key><integer>300</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/YOU/Library/Logs/example/out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOU/Library/Logs/example/err.log</string>
+</dict>
+</plist>

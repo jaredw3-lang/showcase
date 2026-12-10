@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Finish {{ s.workout_name }}</h1>
+<section class="block">
+  {% for name, sets in by.items() %}
+    <div class="ex"><div class="ex-head"><span class="ex-name">{{ name }}</span><span class="ex-dose">{% for st in sets %}{{ st|setfmt }}{{ ', ' if not loop.last }}{% endfor %}</span></div></div>
+  {% else %}<p class="muted">No sets logged.</p>{% endfor %}
+</section>
+
+{% if changes or learnings %}
+<h2 class="sec">The coach suggested</h2>
+{% include "_review.html" %}
+{% endif %}
+
+<form method="post" class="card">
+  <label>How did it feel?</label>
+  <div class="feel">{% for n in range(1, 6) %}<label><input type="radio" name="feel" value="{{ n }}"><span>{{ n }}</span></label>{% endfor %}</div>
+  <label>Notes <textarea name="notes" rows="3" placeholder="Knee felt good on the split squats…">{{ s.notes }}</textarea></label>
+  <button class="btn primary big wide">Save session</button>
+</form>
+<a class="small" href="{{ url_for('session_view', session_id=s.id) }}">← back to the session</a>
+{% endblock %}

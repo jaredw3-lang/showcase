@@ -1,0 +1,30 @@
+# Caddy site blocks for the showcase. Replace demo.example.com with your
+# domain (a DuckDNS name works: subdomains of yourname.duckdns.org all point
+# at the same address). Caddy gets the HTTPS certificates by itself.
+#
+# If something else already serves ports 80/443 on the box (nginx), use
+# nginx.conf.example instead.
+
+demo.example.com {
+	root * /srv/showcase/site
+	file_server
+}
+
+recipes.demo.example.com {
+	reverse_proxy 127.0.0.1:6101
+}
+workouts.demo.example.com {
+	reverse_proxy 127.0.0.1:6102
+}
+budget.demo.example.com {
+	reverse_proxy 127.0.0.1:6103
+}
+shop.demo.example.com {
+	reverse_proxy 127.0.0.1:6104
+}
+chief.demo.example.com {
+	reverse_proxy 127.0.0.1:6105
+}
+golf.demo.example.com {
+	reverse_proxy 127.0.0.1:6106
+}

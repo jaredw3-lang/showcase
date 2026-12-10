@@ -1,0 +1,32 @@
+{# The edit / add form for an event, shared by the Social and Calendar tabs.
+   e = the row, or none for a new event; day = the date a new one starts on. #}
+{% macro event_form(e, action, button, day=none, back=none, whose=false) %}
+  <form method="post" action="{{ action }}" class="event-form">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <label>What</label>
+    <input type="text" name="title" value="{{ e.title if e else '' }}" {{ 'required' if not e }}
+           placeholder="e.g. Dinner with Marco and Lena">
+    <div class="row">
+      <div><label>Date</label><input type="date" name="start_date" required
+           value="{{ e.start_date if e else (day.isoformat() if day else '') }}"></div>
+      <div><label class="check"><input type="checkbox" name="all_day" value="1"
+           {{ 'checked' if e and not e.start_time }}> All day</label></div>
+    </div>
+    <div class="row">
+      <div><label>Starts</label><input type="time" name="start_time" value="{{ (e.start_time or '') if e else '' }}"></div>
+      <div><label>Ends</label><input type="time" name="end_time" value="{{ (e.end_time or '') if e else '' }}"></div>
+    </div>
+    <label>Last day (all-day events over several days)</label>
+    <input type="date" name="end_date" value="{{ (e.end_date or '') if e and not e.start_time else '' }}">
+    <label>Where</label>
+    <input type="text" name="place" value="{{ (e.place or '') if e else '' }}">
+    {% if whose %}
+      <label>Whose</label>
+      <select name="who">{% for w in ['both', 'sam', 'alex'] %}
+        <option value="{{ w }}" {{ 'selected' if e and e.who == w }}>{{ {'both': 'Both', 'sam': 'Sam', 'alex': 'Alex'}[w] }}</option>{% endfor %}
+      </select>
+    {% endif %}
+    {{ caller() if caller }}
+    <div style="margin-top:12px"><button class="primary" type="submit">{{ button }}</button></div>
+  </form>
+{% endmacro %}

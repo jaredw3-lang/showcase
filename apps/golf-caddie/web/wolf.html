@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14532d">
+<title>Wolf</title>
+<style>
+  :root { --green:#14532d; --green2:#166534; --bg:#f4f1ea; --card:#fff; --red:#b91c1c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; }
+  body { font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+         background:var(--bg); color:#1c1c1e; min-height:100dvh; }
+  header { background:var(--green); color:#fff; padding:max(14px,env(safe-area-inset-top)) 16px 14px 16px;
+           font-weight:600; font-size:18px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:2; }
+  header a { color:#fff; text-decoration:none; }
+  header a.back { font-size:22px; line-height:1; }
+  header button.link { margin-left:auto; background:none; border:0; color:#fff; font:inherit; font-size:14px; font-weight:400; padding:0; }
+  main { padding:14px 16px 32px; display:flex; flex-direction:column; gap:14px; max-width:640px; margin:0 auto; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:#6b7280; margin:8px 2px 0; font-weight:700; }
+  .card { background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .muted { color:#6b7280; font-size:14px; }
+  input[type=text], input[type=number] { font:inherit; border:1px solid #d1d5db; border-radius:10px; padding:8px 10px; width:100%; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .row + .row { margin-top:8px; }
+  .btn { border:0; border-radius:12px; padding:12px 14px; font:inherit; font-weight:600; background:var(--green); color:#fff; width:100%; }
+  .btn.ghost { background:#e5e7eb; color:#1c1c1e; }
+  .btn:disabled { opacity:.4; }
+  /* standings */
+  .stand { display:grid; grid-template-columns:repeat(var(--n),1fr); gap:6px; text-align:center; }
+  .stand .nm { font-size:13px; color:#6b7280; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stand .pt { font-size:24px; font-weight:700; color:var(--green); }
+  .stand .money { font-size:13px; }
+  .pos { color:var(--green2); } .neg { color:var(--red); }
+  /* hole picker */
+  .holes { display:flex; gap:6px; overflow-x:auto; padding:2px 0 6px; scrollbar-width:none; }
+  .holes button { flex:0 0 36px; height:36px; border-radius:50%; border:1px solid #d1d5db; background:#fff; font:inherit; font-size:15px; }
+  .holes button.done { background:#dcfce7; border-color:#86efac; }
+  .holes button.cur { background:var(--green); color:#fff; border-color:var(--green); }
+  /* hole card */
+  .wolf { font-size:20px; font-weight:700; }
+  .wolf small { display:block; font-size:13px; font-weight:400; color:#6b7280; }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .choices button { border:1px solid #d1d5db; background:#fff; border-radius:12px; padding:10px 6px; font:inherit; font-size:15px; }
+  .choices button.on { background:var(--green); color:#fff; border-color:var(--green); }
+  .choices button.lone.on, .choices button.blind.on { background:#7c2d12; border-color:#7c2d12; }
+  .score { display:flex; align-items:center; gap:10px; }
+  .score + .score { margin-top:10px; }
+  .score .who { flex:1; }
+  .score .who .tag { font-size:12px; font-weight:700; color:#fff; background:var(--green2); border-radius:6px; padding:1px 6px; margin-left:6px; }
+  .score .who .tag.wolfy { background:#7c2d12; }
+  .step { display:flex; align-items:center; gap:6px; }
+  .step button { width:40px; height:40px; border-radius:50%; border:0; background:#e5e7eb; font-size:22px; line-height:1; }
+  .step .v { width:34px; text-align:center; font-size:22px; font-weight:700; }
+  .result { font-weight:600; text-align:center; padding:10px; border-radius:12px; background:#eef2ee; }
+  .result.wait { background:none; color:#6b7280; font-weight:400; }
+  .nav { display:flex; gap:10px; }
+  details.card summary { font-weight:600; cursor:pointer; }
+  details.card .inner { margin-top:10px; font-size:15px; }
+  details.card .inner p { margin:0 0 8px; }
+  table.sheet { width:100%; border-collapse:collapse; font-size:14px; }
+  table.sheet th, table.sheet td { padding:4px 3px; text-align:center; border-bottom:1px solid #eee; }
+  table.sheet th:first-child, table.sheet td:first-child { text-align:left; }
+  .set label { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:15px; }
+  .set label + label { margin-top:8px; }
+  .set input[type=number] { width:70px; text-align:center; }
+  .set input[type=checkbox] { width:22px; height:22px; accent-color:var(--green); }
+</style>
+</head>
+<body>
+<header><a class="back" href="/games" title="Back to games">←</a> 🐺 Wolf
+  <button class="link" id="newgame" hidden>New game</button></header>
+<main id="main"></main>
+<script src="/wolf-rules.js"></script>
+<script src="/live.js"></script>
+<script>
+// One phone keeps score for the group; the game lives in this phone's storage.
+const KEY = 'wolf:game';
+const main = document.getElementById('main');
+let game = load(), cur = 1;
+
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(_){ return null; } }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(game)); }catch(_){} LiveShare.changed(); }
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function money(v){ const a=Math.abs(v); const s=(a%1? a.toFixed(2): String(a)); return (v>0?'+$':v<0?'−$':'$')+s; }
+function name(i){ return game.players[i]; }
+
+const RULES = `<p><b>The idea.</b> Each hole one player is the Wolf, in turn. The Wolf watches the others hit their tee shots one at a time and, right after each drive, either takes that player as a partner or passes. Pass on someone and you can't go back to them.</p>
+<p><b>Partner.</b> Wolf + partner vs. the rest, best ball. Win: the Wolf and partner get {teamWin} points each. Lose: each player on the other side gets {teamLose}.</p>
+<p><b>Lone Wolf.</b> Pass on everyone and play alone vs. the best ball of the rest. Win: {loneWin} points. Lose: everyone else gets {loneLose}.</p>
+<p><b>Blind Wolf.</b> Call it before anyone tees off. Same as Lone Wolf, times {blindMult}.</p>
+<p><b>Ties</b> are {tieText}. With four players everyone is Wolf four times through 16; {lastText}</p>
+<p><b>Settling up.</b> Every pair pays the difference in points at {perPoint} a point. Agree the rules (and whether scores are gross or net) on the 1st tee; you can change any of these in Settings.</p>`;
+function rulesHtml(s){
+  return RULES.replace(/\{(\w+)\}/g, (_, k) => ({
+    tieText: s.carryTies ? 'carried: the next hole is worth double (or more)' : 'a wash: no points',
+    lastText: s.lastPlaceWolf ? 'on 17 and 18 whoever is last in points is the Wolf.' : '17 and 18 keep rotating.',
+    perPoint: '$'+s.perPoint,
+  })[k] ?? s[k]);
+}
+
+// ---------- setup ----------
+function setup(){
+  document.getElementById('newgame').hidden = true;
+  main.innerHTML='';
+  let prev = []; try{ prev = JSON.parse(localStorage.getItem('wolf:names'))||[]; }catch(_){}
+  const box = el('div','card');
+  box.append(el('div',null,'Players, in tee order. The first one is the Wolf on hole 1.'));
+  const inputs = [];
+  for(let i=0;i<4;i++){
+    const r = el('div','row'); const inp = el('input'); inp.type='text';
+    inp.placeholder = i<3 ? `Player ${i+1}` : 'Player 4 (leave blank for 3)';
+    inp.value = prev[i] || ''; inp.autocapitalize='words';
+    inputs.push(inp); r.append(inp); box.append(r);
+  }
+  const st = Object.assign({}, WOLF_DEFAULTS);
+  const go = el('button','btn','Start game');
+  go.onclick = ()=>{
+    const players = inputs.map(x=>x.value.trim()).filter(Boolean);
+    if(players.length<3){ alertBox.textContent='Wolf needs 3 or 4 players.'; return; }
+    try{ localStorage.setItem('wolf:names', JSON.stringify(players)); }catch(_){}
+    game = { players, settings: st, holes:{}, started: new Date().toISOString() };
+    cur = 1; save(); play();
+  };
+  const alertBox = el('div','muted');
+  main.append(el('h2',null,'New game'), box, settingsCard(st, null), go, alertBox, rulesCard(st));
+}
+
+function settingsCard(st, onChange){
+  const d = el('details','card set'); d.append(el('summary',null,'Settings'));
+  const inner = el('div','inner');
+  const num = (k, label) => { const l = el('label'); l.append(el('span',null,label));
+    const i = el('input'); i.type='number'; i.min='0'; i.step=k==='perPoint'?'0.5':'1'; i.value=st[k]; i.inputMode='decimal';
+    i.onchange = ()=>{ const v=parseFloat(i.value); if(Number.isFinite(v)&&v>=0){ st[k]=v; onChange&&onChange(); } };
+    l.append(i); return l; };
+  const chk = (k, label) => { const l = el('label'); l.append(el('span',null,label));
+    const i = el('input'); i.type='checkbox'; i.checked=st[k];
+    i.onchange = ()=>{ st[k]=i.checked; onChange&&onChange(); }; l.append(i); return l; };
+  inner.append(num('teamWin','Wolf team wins: points each'), num('teamLose','Wolf team loses: points to each opponent'),
+    num('loneWin','Lone Wolf wins: points'), num('loneLose','Lone Wolf loses: points to each opponent'),
+    num('blindMult','Blind Wolf multiplier'), num('perPoint','$ per point'),
+    chk('carryTies','Tied holes carry over'), chk('lastPlaceWolf','Last place is Wolf on 17–18 (4 players)'));
+  d.append(inner); return d;
+}
+
+function rulesCard(st){
+  const d = el('details','card'); d.append(el('summary',null,'How Wolf works'));
+  const inner = el('div','inner'); inner.innerHTML = rulesHtml(st); d.append(inner); return d;
+}
+
+// ---------- play ----------
+function play(){
+  document.getElementById('newgame').hidden = false;
+  const n = game.players.length, res = run(game), nets = settle(game);
+  main.innerHTML='';
+
+  // standings
+  const stand = el('div','card stand'); stand.style.setProperty('--n', n);
+  game.players.forEach((p,i)=>{
+    const c = el('div'); c.append(el('div','nm',p), el('div','pt',String(res.totals[i])));
+    const m = el('div','money '+(nets[i]>0?'pos':nets[i]<0?'neg':''), money(nets[i])); c.append(m);
+    stand.append(c);
+  });
+
+  // hole chips
+  const chips = el('div','holes');
+  for(let h=1;h<=18;h++){
+    const b = el('button', (res.holes[h].outcome?'done ':'')+(h===cur?'cur':''), String(h));
+    b.onclick = ()=>{ cur=h; play(); }; chips.append(b);
+  }
+
+  main.append(stand, chips, holeCard(res));
+  const nav = el('div','nav');
+  const back = el('button','btn ghost','← Hole '+(cur-1)); back.disabled = cur===1; back.onclick=()=>{ cur--; play(); };
+  const fwd = el('button','btn', cur<18 ? 'Hole '+(cur+1)+' →' : 'Done'); fwd.disabled = cur===18; fwd.onclick=()=>{ cur++; play(); };
+  nav.append(back, fwd); main.append(nav);
+
+  main.append(LiveShare.card(), sheet(res), settingsCard(game.settings, ()=>{ save(); play(); }), rulesCard(game.settings));
+  const chip = chips.querySelector('.cur'); if(chip) chip.scrollIntoView({inline:'center', block:'nearest'});
+}
+
+function holeCard(res){
+  const n = game.players.length, h = cur, wolf = wolfFor(game, h);
+  const hole = game.holes[h] = game.holes[h] || { scores: [] };
+  const card = el('div','card');
+  const w = el('div','wolf'); w.append(el('small',null,'Hole '+h+(res.holes[h].carryIn?` · ${res.holes[h].carryIn+1}× points (carry)`:'')), document.createTextNode('🐺 '+name(wolf)+' is the Wolf'));
+  card.append(w);
+
+  // tee order for the pick: the others in rotation after the Wolf
+  const others = []; for(let k=1;k<n;k++) others.push((wolf+k)%n);
+  const choices = el('div','choices');
+  const pick = (choice, partner) => { hole.choice=choice; hole.partner=partner; save(); play(); };
+  const isOn = (c,p) => hole.choice===c && (c!=='partner' || hole.partner===p);
+  others.forEach(i=>{
+    const b = el('button', isOn('partner',i)?'on':'', 'Takes '+name(i));
+    b.onclick = ()=> isOn('partner',i) ? pick(null,null) : pick('partner',i); choices.append(b);
+  });
+  [['lone','Lone Wolf'],['blind','Blind Wolf']].forEach(([c,label])=>{
+    const b = el('button', c+(isOn(c)?' on':''), label);
+    b.onclick = ()=> isOn(c) ? pick(null,null) : pick(c,null); choices.append(b);
+  });
+  if(others.length%2===1) choices.lastChild.style.gridColumn='span 2';
+  card.append(el('div','muted','Tee order after the Wolf: '+others.map(name).join(', ')+'. Blind Wolf is called before anyone hits.'), choices);
+
+  // scores
+  const sc = el('div','card');
+  const wolfSide = hole.choice==='partner' ? [wolf, hole.partner] : hole.choice ? [wolf] : [];
+  game.players.forEach((p,i)=>{
+    const r = el('div','score'), who = el('div','who', p);
+    if(i===wolf) who.append(el('span','tag wolfy','WOLF'));
+    else if(i===hole.partner && hole.choice==='partner') who.append(el('span','tag','PARTNER'));
+    const step = el('div','step'), v = el('div','v', hole.scores[i]||'–');
+    const set = x => { hole.scores[i]=x; save(); play(); };
+    const minus = el('button',null,'−'), plus = el('button',null,'+');
+    minus.onclick = ()=> set(Math.max(1,(hole.scores[i]||5)-1));
+    plus.onclick = ()=> set((hole.scores[i]||3)+1);
+    step.append(minus, v, plus); r.append(who, step); sc.append(r);
+  });
+
+  const out = res.holes[h], box = el('div','result');
+  if(!hole.choice) { box.className='result wait'; box.textContent="Tap the Wolf's call, then enter scores."; }
+  else if(!out.outcome) { box.className='result wait'; box.textContent='Enter everyone\'s score.'; }
+  else if(out.outcome==='tie') box.textContent = game.settings.carryTies ? 'Tied: points carry to the next hole.' : 'Tied: no points.';
+  else {
+    const got = out.points.map((p,i)=>[i,p]).filter(([,p])=>p>0).map(([i,p])=>`${name(i)} +${p}`).join(', ');
+    const lbl = hole.choice==='partner' ? (out.outcome==='wolf'?'Wolf team wins':'Wolf team loses')
+              : (out.outcome==='wolf'? (hole.choice==='blind'?'Blind Wolf wins!':'Lone Wolf wins!') : (hole.choice==='blind'?'Blind Wolf loses':'Lone Wolf loses'));
+    box.textContent = lbl+': '+got;
+  }
+  const wrap = el('div'); wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.gap='14px';
+  wrap.append(card, sc, box); return wrap;
+}
+
+function sheet(res){
+  const d = el('details','card'); d.append(el('summary',null,'Scorecard'));
+  const t = el('table','sheet'), head = el('tr');
+  head.append(el('th',null,'Hole'), el('th',null,'Wolf'));
+  game.players.forEach(p=>head.append(el('th',null,p.slice(0,6))));
+  t.append(head);
+  for(let h=1;h<=18;h++){
+    const hole = game.holes[h]||{}, r = res.holes[h];
+    if(!hole.choice && !(hole.scores||[]).some(Boolean)) continue;
+    const tr = el('tr'), call = {partner:'+'+(hole.partner!=null?name(hole.partner).slice(0,5):''), lone:'Lone', blind:'Blind'}[hole.choice]||'';
+    tr.append(el('td',null,String(h)), el('td',null,name(wolfFor(game,h)).slice(0,5)+' '+call));
+    game.players.forEach((_,i)=>tr.append(el('td',null,(hole.scores&&hole.scores[i]||'–')+(r.points[i]?` (+${r.points[i]})`:''))));
+    t.append(tr);
+  }
+  const inner = el('div','inner'); inner.append(t); d.append(inner); return d;
+}
+
+document.getElementById('newgame').onclick = ()=>{
+  if(confirm('Start a new game? This one will be cleared.')){ LiveShare.stop(); try{ localStorage.removeItem(KEY); }catch(_){} game=null; setup(); }
+};
+
+LiveShare.init('wolf', ()=>game, ()=>{ try{ localStorage.setItem(KEY, JSON.stringify(game)); }catch(_){} });
+if(game && game.players){
+  // pick up on the first hole without a result
+  const r = run(game); cur = 1; for(let h=1;h<=18;h++){ if(!r.holes[h].outcome){ cur=h; break; } if(h===18) cur=18; }
+  play();
+} else setup();
+</script>
+</body>
+</html>

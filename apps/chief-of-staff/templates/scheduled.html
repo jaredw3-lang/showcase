@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Scheduled{% endblock %}
+{% block heading %}Scheduled{% endblock %}
+{% block subheading %}
+  <div class="sub">Everything that runs on its own, and when.</div>
+{% endblock %}
+
+{% macro when(dt) -%}
+  {%- if dt -%}{{ dt.strftime('%a %b %-d, %-I:%M %p').replace(':00 ', ' ') }}{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+
+<section>
+  <h2>Jobs the bot does for you</h2>
+  <div class="card">
+    {% for t, rule, nxt in bot %}
+      <div class="item">
+        <div class="body">
+          <span class="title">{{ t.title }}</span>
+          <div class="meta">
+            <span class="chip">{{ rule }} at {{ t.run_time or '09:00' }}</span>
+            {% if not t.approved %}<span class="warn">needs your OK</span>
+            {% elif not t.active %}<span class="warn">paused</span>{% endif %}
+          </div>
+          {% if not t.approved %}
+            <form method="post" action="{{ url_for('scheduled_action', template_id=t.id, action='approve') }}">
+              <button>Approve</button>
+            </form>
+          {% endif %}
+          <div class="notes">
+            {% if nxt and t.approved %}Next: {{ when(nxt) }}{% endif %}
+            {% if t.last_run_at %}
+              · Last: {{ ago(t.last_run_at) }}, {{ t.last_result }}
+            {% endif %}
+          </div>
+          <details>
+            <summary>What it does</summary>
+            <div class="notes">{{ t.notes }}</div>
+          </details>
+        </div>
+        <details class="more">
+          <summary aria-label="More actions">⋯</summary>
+          <div class="drawer">
+            <form method="post" action="{{ url_for('scheduled_action', template_id=t.id, action='time') }}">
+              <input type="time" name="run_time" value="{{ t.run_time or '09:00' }}">
+              <button>Change time</button>
+            </form>
+            <form method="post" action="{{ url_for('scheduled_action', template_id=t.id, action='pause' if t.active else 'resume') }}">
+              <button>{{ 'Pause' if t.active else 'Resume' }}</button>
+            </form>
+            <form method="post" action="{{ url_for('scheduled_action', template_id=t.id, action='delete') }}">
+              <button class="danger">Stop for good</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    {% endfor %}
+    {% if not bot %}
+      <div class="empty">No bot jobs yet. Ask the bot: "every Friday at 6pm, check ..."</div>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Repeating to-dos and reminders</h2>
+  <div class="card">
+    {% for t, rule, dates in todos %}
+      <div class="item">
+        <div class="body">
+          <span class="title">{{ t.title }}</span>
+          <div class="meta">
+            <span class="chip">{{ rule }}</span>
+            {% if not t.active %}<span class="warn">paused</span>{% endif %}
+          </div>
+          {% if dates and t.active %}<div class="notes">Next: {{ dates[0] }}</div>{% endif %}
+        </div>
+      </div>
+    {% endfor %}
+    {% for r in reminders %}
+      <div class="item">
+        <div class="body">
+          <span class="title">{{ r.text if r.text|length < 90 else r.text[:87] ~ '…' }}</span>
+          <div class="meta">
+            <span class="chip">{{ r.repeat }} Telegram {{ 'bot task' if r.to_bot else 'reminder' }}</span>
+          </div>
+          <div class="notes">Next: {{ r.next }} · change by asking the bot</div>
+        </div>
+      </div>
+    {% endfor %}
+    {% if not todos and not reminders %}
+      <div class="empty">None. These put a to-do on your list; add them on <a href="{{ url_for('recurring') }}">Repeating</a>.</div>
+    {% else %}
+      <div class="empty"><a href="{{ url_for('recurring') }}">Change these on Repeating</a></div>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Automatic routines on the Mac</h2>
+  <div class="card">
+    {% for r in routines %}
+      <div class="item">
+        <div class="body">
+          <span class="title">{% if not r.ok %}🔴{% endif %} {{ r.name }}</span>
+          <div class="meta">
+            <span class="chip">{{ r.schedule }}</span>
+            {% if not r.ok %}<span class="warn">{{ r.health }}</span>{% endif %}
+          </div>
+          {% if r.last_ran %}<div class="notes">Last ran {{ ago(r.last_ran) }}, {{ r.last_ran.strftime('%-I:%M %p') }}</div>{% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section>
+  <details>
+    <summary><h2 style="display:inline">Always running ({{ always|length }}){% if always|rejectattr('ok')|list %} 🔴{% endif %}</h2></summary>
+    <div class="card">
+      {% for r in always %}
+        <div class="item">
+          <div class="body">
+            <span class="title">{{ '🟢' if r.ok else '🔴' }} {{ r.name }}</span>
+            <div class="meta">
+              <span class="chip">{{ r.schedule }}</span>
+              {% if not r.ok %}<span class="warn">{{ r.health }}</span>{% endif %}
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+
+{% endblock %}

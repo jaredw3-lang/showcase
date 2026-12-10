@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Chat · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Chat</h1>
+<p class="lede">Ask about your spending, or tell it how to file things. Changes apply right away, to past transactions too. Rules it makes show up on <a href="{{ url_for('rules') }}">Rules</a>, where you can remove them.</p>
+{% if not messages and chat_on %}
+  <div class="tryit">
+    {% for q in ["What did I spend the most on last month?", "Always count Venmo as a transfer", "Why is Shopping so high this week?"] %}
+      <button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>
+    {% endfor %}
+  </div>
+{% endif %}
+<div class="thread">
+  {% for m in messages %}<div class="msg {{ m.role }}">{{ m.content }}</div>{% endfor %}
+</div>
+<form class="ask" method="post" action="{{ url_for('chat_ask') }}">
+  <textarea name="q" rows="2" placeholder="{{ 'Ask, or say “file Harvest Lane Market as Groceries”' if chat_on else 'The chat is off (no API key set)' }}"></textarea>
+  <button class="btn primary">Send</button>
+</form>
+{% if messages %}<form class="fresh" method="post" action="{{ url_for('chat_clear') }}" data-confirm="Clear this conversation? Rules and changes stay."><button class="btn ghost sm">Start a fresh conversation</button></form>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('chat.js') }}"></script>{% endblock %}

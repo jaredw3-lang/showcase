@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% from "_ask_box.html" import ask_box with context %}
+{% set t = v.trip %}
+{% block title %}{{ t.name }}{% endblock %}
+{% block heading %}{{ t.name }}{% endblock %}
+{% block subheading %}
+  <div class="sub"><a href="{{ url_for('travel_page') }}">‹ Travel</a> · {{ T.date_range(v.start, v.end) }}</div>
+{% endblock %}
+
+{% macro item_form(i, action, button) %}
+  <form method="post" action="{{ action }}">
+    <div class="row">
+      <div>
+        <label>What</label>
+        <select name="kind">
+          {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if i and i.kind == k }}>{{ {'flight': 'Flight', 'stay': 'Place to stay', 'car': 'Rental car', 'train': 'Train', 'other': 'Other'}[k] }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Flight direction</label>
+        <select name="direction">
+          {% for d, label in [('out', 'There'), ('back', 'Home'), ('other', 'Between stops')] %}
+            <option value="{{ d }}" {{ 'selected' if i and i.direction == d }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <label>Name</label>
+    <input type="text" name="title" {{ 'required' if not i }} value="{{ i.title if i else '' }}" placeholder="United SFO → ORD, Lakeview Hotel…">
+    <div class="row">
+      <div><label>Starts (departs / check-in)</label><input type="date" name="start_date" value="{{ (i.start_date or '') if i else '' }}"></div>
+      <div><label>Time</label><input type="time" name="start_time" value="{{ (i.start_time or '') if i else '' }}"></div>
+    </div>
+    <div class="row">
+      <div><label>Ends (arrives / check-out)</label><input type="date" name="end_date" value="{{ (i.end_date or '') if i else '' }}"></div>
+      <div><label>Time</label><input type="time" name="end_time" value="{{ (i.end_time or '') if i else '' }}"></div>
+    </div>
+    <div class="row">
+      <div><label>Confirmation</label><input type="text" name="confirmation" value="{{ (i.confirmation or '') if i else '' }}"></div>
+      <div><label>Route or address</label><input type="text" name="place" value="{{ (i.place or '') if i else '' }}"></div>
+    </div>
+    <label>Details</label>
+    <input type="text" name="details" value="{{ (i.details or '') if i else '' }}" placeholder="Flight numbers, seats, room…">
+    {% if i %}
+      <label><input type="checkbox" name="cancelled" value="1" {{ 'checked' if i.status == 'cancelled' }}> Cancelled</label>
+    {% endif %}
+    <div style="margin-top:14px"><button class="primary" type="submit">{{ button }}</button></div>
+  </form>
+{% endmacro %}
+
+{% block content %}
+
+{% macro need_button(what, needed, label) %}
+  <form method="post" action="{{ url_for('trip_need', trip_id=t.id) }}" class="inline">
+    <input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="needed" value="{{ needed }}">
+    <button type="submit" class="mini">{{ label }}</button>
+  </form>
+{% endmacro %}
+
+{% macro status_button(i, status, label) %}
+  <form method="post" action="{{ url_for('trip_item_status', item_id=i.id) }}" class="inline">
+    <input type="hidden" name="status" value="{{ status }}">
+    <button type="submit" class="mini">{{ label }}</button>
+  </form>
+{% endmacro %}
+
+<section>
+  <div class="card pad">
+    <ul class="checklist">
+      {% for label, ok, text in v.checklist %}
+        {% set what = 'stay' if label == 'Place to stay' else ('flight' if label.startswith('Flight') else none) %}
+        <li class="{{ 'ok' if ok else ('na' if ok is none else 'gap') }}">
+          <span class="mark">{{ '✓' if ok else ('–' if ok is none else '!') }}</span>
+          <span><b>{{ label }}</b> {{ text }}
+            {% if what and ok is sameas false %}{{ need_button(what, 0, 'Not needed') }}
+            {% elif what and ok is none %}{{ need_button(what, 1, 'Needed after all') }}{% endif %}
+            {% if label == 'Double-booked' %}
+              {% for i in v.clashing %}{{ status_button(i, 'cancelled', 'I cancelled ' ~ i.title) }}{% endfor %}
+            {% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if t.notes %}<p class="note" style="margin-top:10px">{{ t.notes }}</p>{% endif %}
+  </div>
+</section>
+
+<section>
+  {{ ask_box('Trip ' ~ t.id ~ ': ' ~ t.name, "e.g. We're staying with family, no hotel. Or: I cancelled the Brick House.") }}
+</section>
+
+<section>
+  <h2>Booked <span class="n">{{ v.bookings|length }}</span></h2>
+  <div class="card">
+    {% for i in v.bookings %}
+      <div class="item {{ 'done' if i.status == 'cancelled' }}">
+        <div class="body">
+          <span class="title">{% if i.status == 'cancelled' %}Cancelled: {% endif %}{{ i.title }}</span>
+          <div class="meta">
+            {% if i.kind == 'flight' and i.start_date %}<span><b>{{ T.flight_text(i) }}</b></span>
+            {% elif i.start_date %}<span>{{ T.when_text(i.start_date, i.start_time) }}
+              {%- if i.end_date and (i.end_date, i.end_time) != (i.start_date, i.start_time) %} → {{ T.when_text(i.end_date, i.end_time) }}{% endif %}</span>{% endif %}
+            {% if i.place and i.kind != 'flight' and i.place not in i.title %}<span>{{ i.place }}</span>{% endif %}
+            {% if i.confirmation %}<span>Confirmation <b>{{ i.confirmation }}</b></span>{% endif %}
+          </div>
+          {% if i.details %}<div class="notes">{{ i.details }}</div>{% endif %}
+          {% if i.change_note %}<div class="notes warn">{{ i.change_note }}</div>{% endif %}
+          <div class="notes">
+            {% if i.status == 'cancelled' %}{{ status_button(i, 'booked', 'Still booked') }}
+            {% else %}{{ status_button(i, 'cancelled', 'I cancelled this') }}{% endif %}
+            {% if i.source_ref %}<a href="{{ T.gmail_link(i.source_ref) }}" target="_blank" rel="noopener">From email</a>{% else %}{{ i.source_desc or '' }}{% endif %}
+          </div>
+          <details class="edit">
+            <summary>Edit</summary>
+            {{ item_form(i, url_for('trip_item_save', item_id=i.id), 'Save') }}
+            {% if viewer != 'sam' %}
+            <form method="post" action="{{ url_for('trip_item_delete', item_id=i.id) }}" style="margin-top:8px"
+                  onsubmit="return confirm('Remove this booking from the trip?')">
+              <button class="danger" type="submit">Remove</button>
+            </form>
+            {% endif %}
+          </details>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty">Nothing booked yet.</div>
+    {% endfor %}
+  </div>
+</section>
+
+<section>
+  <details class="fold">
+    <summary>Add a booking by hand</summary>
+    <div class="card pad">{{ item_form(None, url_for('trip_item_add', trip_id=t.id), 'Add booking') }}</div>
+  </details>
+</section>
+
+<section>
+  <details class="fold">
+    <summary>Edit trip</summary>
+    <div class="card pad">
+      <form method="post" action="{{ url_for('trip_save', trip_id=t.id) }}">
+        <label for="name">Name</label>
+        <input id="name" type="text" name="name" value="{{ t.name }}">
+        <div class="row">
+          <div><label>From</label><input type="date" name="start_date" value="{{ t.start_date or '' }}"></div>
+          <div><label>To</label><input type="date" name="end_date" value="{{ t.end_date or '' }}"></div>
+        </div>
+        <label><input type="checkbox" name="no_flight" value="1" {{ 'checked' if t.no_flight }}> No flight needed (driving, or already there)</label>
+        <label><input type="checkbox" name="no_stay" value="1" {{ 'checked' if t.no_stay }}> No hotel needed (staying with someone)</label>
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes">{{ t.notes or '' }}</textarea>
+        <div style="margin-top:14px"><button class="primary" type="submit">Save</button></div>
+      </form>
+      {% if viewer != 'sam' %}
+      <form method="post" action="{{ url_for('trip_delete', trip_id=t.id) }}" style="margin-top:12px"
+            onsubmit="return confirm('Delete this trip and everything booked under it?')">
+        <button class="danger" type="submit">Delete trip</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+</section>
+
+{% endblock %}

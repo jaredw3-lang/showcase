@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}History · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>History</h1>
+{% if names %}
+<form class="lift-pick" action="{{ url_for('lift') }}">
+  <select name="name" onchange="this.form.submit()">
+    <option value="">Progress for a lift…</option>
+    {% for n in names %}<option>{{ n }}</option>{% endfor %}
+  </select>
+</form>
+{% endif %}
+{% for s in sessions %}
+<a class="card sess" href="{{ url_for('session_view', session_id=s.id) }}">
+  <div class="ex-head"><span><span class="chip c-{{ s.code|lower }}">{{ s.code }}</span> {{ s.started_at|day }}</span>
+  <span class="muted small">{% if not s.finished_at %}in progress{% elif s.feel %}felt {{ s.feel }}/5{% endif %}</span></div>
+  {% for name, sets in s.summary.items() %}<div class="small"><b>{{ name }}</b> <span class="muted">{{ sets|join(', ') }}</span></div>{% endfor %}
+  {% if s.notes %}<div class="small muted">“{{ s.notes }}”</div>{% endif %}
+</a>
+{% else %}<p class="muted">No sessions yet.</p>{% endfor %}
+{% endblock %}

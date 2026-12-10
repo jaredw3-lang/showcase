@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#c2410c">
+<meta name="apple-mobile-web-app-title" content="{{ app_name }}">
+<title>{% block title %}{{ app_name }}{% endblock %}</title>
+<link rel="manifest" href="{{ url_for('manifest') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icon-192.png') }}">
+<link rel="stylesheet" href="{{ static_url('style.css') }}">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="{{ url_for('library') }}">{{ app_name }}</a>
+  {% block topbar %}{% endblock %}
+</header>
+
+<main class="wrap">
+  {# Every page, not per-template — same reasoning as the script tag below.
+     Eight templates lacked this block, so any route that flashed and then
+     redirected to one of them (share, import save, ingredient parse) reported
+     nothing at all: the action worked, the page reloaded, and the confirmation
+     was silently dropped. That looks exactly like a broken button, and it got
+     one recipe sent three times before anyone noticed. #}
+  {% with msgs = get_flashed_messages() %}
+    {% if msgs %}
+      <div class="card warn">{% for m in msgs %}<p>{{ m }}</p>{% endfor %}</div>
+    {% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+{# Every page, not per-template. Each behaviour in here is guarded by its own
+   querySelectorAll, so it costs nothing on a page that doesn't use it — whereas
+   opting in one template at a time meant the photo shrinker never ran on the add
+   screen and the shopping-list bar never appeared in the library. #}
+<script src="{{ static_url('app.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

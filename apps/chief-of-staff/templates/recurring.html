@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Repeating{% endblock %}
+{% block heading %}Repeating{% endblock %}
+{% block subheading %}
+  <div class="sub">Obligations that come back. They appear on your list on their own.</div>
+{% endblock %}
+
+{% block content %}
+
+<section>
+  <div class="card">
+    {% for t, rule, dates in templates %}
+      <div class="item">
+        <div class="body">
+          <span class="title">{{ t.title }}</span>
+          <div class="meta">
+            <span class="chip">{{ rule }}</span>
+            {% if t.area %}<span class="chip">{{ t.area }}</span>{% endif %}
+            {% if t.lead_days %}<span>appears {{ t.lead_days }}d early</span>{% endif %}
+            {% if not t.active %}<span class="warn">paused</span>{% endif %}
+          </div>
+          {% if dates and t.active %}
+            <div class="notes">Next: {{ dates|map('string')|join(', ') }}</div>
+          {% endif %}
+        </div>
+        <details class="more">
+          <summary aria-label="More actions">⋯</summary>
+          <div class="drawer">
+            {% if t.active %}
+              <form method="post" action="{{ url_for('recurring_action', template_id=t.id, action='pause') }}">
+                <button>Pause</button>
+              </form>
+            {% else %}
+              <form method="post" action="{{ url_for('recurring_action', template_id=t.id, action='resume') }}">
+                <button>Resume</button>
+              </form>
+            {% endif %}
+            <form method="post" action="{{ url_for('recurring_action', template_id=t.id, action='delete') }}"
+                  onsubmit="return confirm('Delete this rule? Tasks it already created stay on your list.')">
+              <button class="danger">Delete rule</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    {% endfor %}
+    {% if not templates %}
+      <div class="empty">Nothing repeating yet. Rent, filters, renewals, the annual physical.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Add a repeating thing</h2>
+  <div class="card pad">
+    <form method="post" action="{{ url_for('recurring_add') }}">
+      <label for="rtitle">What</label>
+      <input id="rtitle" type="text" name="title" required placeholder="Pay rent">
+
+      <label for="rule_kind">How often</label>
+      <select id="rule_kind" name="rule_kind" data-rulekind>
+        <option value="monthly">Every month, on a day</option>
+        <option value="weekly">Every week, on a weekday</option>
+        <option value="days">Every N days</option>
+        <option value="yearly">Once a year</option>
+      </select>
+
+      <div class="row" data-rulefields>
+        <div data-for="monthly yearly">
+          <label for="rule_day">Day of month</label>
+          <input id="rule_day" type="number" name="rule_day" min="1" max="31" value="1">
+        </div>
+        <div data-for="yearly">
+          <label for="rule_month">Month</label>
+          <select id="rule_month" name="rule_month">
+            {% for i, name in [(1,'January'),(2,'February'),(3,'March'),(4,'April'),
+                               (5,'May'),(6,'June'),(7,'July'),(8,'August'),
+                               (9,'September'),(10,'October'),(11,'November'),(12,'December')] %}
+              <option value="{{ i }}">{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div data-for="weekly">
+          <label for="rule_dow">Weekday</label>
+          <select id="rule_dow" name="rule_dow">
+            {% for i, name in [(0,'Monday'),(1,'Tuesday'),(2,'Wednesday'),(3,'Thursday'),
+                               (4,'Friday'),(5,'Saturday'),(6,'Sunday')] %}
+              <option value="{{ i }}">{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div data-for="days">
+          <label for="rule_n">Every how many days</label>
+          <input id="rule_n" type="number" name="rule_n" min="1" value="90">
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="lead_days">Show it this many days early</label>
+          <input id="lead_days" type="number" name="lead_days" min="0" max="60" value="3">
+        </div>
+        <div>
+          <label for="rarea">Area</label>
+          <select id="rarea" name="area">
+            <option value="">—</option>
+            {% for a in AREAS %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <label for="rnotes">Notes</label>
+      <textarea id="rnotes" name="notes" placeholder="Account number, where the form lives, who to call"></textarea>
+
+      <div style="margin-top:14px"><button class="primary" type="submit">Add rule</button></div>
+    </form>
+  </div>
+  <p class="note" style="margin-top:8px">
+    Missed occurrences are never backfilled — if this app is off for a month you
+    get the next one, not a pile of angry overdue rent.
+  </p>
+</section>
+
+{% endblock %}

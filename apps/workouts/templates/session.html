@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ s.workout_name }} · {{ app_name }}{% endblock %}
+{% block bodyclass %}has-rest{% endblock %}
+{% block topbar %}<a class="btn sm ghost" href="#coach">Coach ↓</a>{% endblock %}
+{% block content %}
+<div class="sess-head c-{{ s.code|lower }}">
+  <span class="kicker">{{ s.started_at|day }}{% if s.finished_at %} · finished{% else %} · in progress{% endif %}</span>
+  <h1>{{ s.workout_name }}</h1>
+</div>
+
+{% for b in blocks %}
+  {% if b.tracked %}
+  <section class="block">
+    <div class="block-title"><span>{{ b.name }}</span><span class="meta">{{ b.meta }}</span></div>
+    {% for e in b.exercises %}
+      {% if e.track == 'none' %}
+        <div class="ex mini {{ e.tag }}"><div class="ex-head"><span class="ex-name">{{ e.name }}</span><span class="ex-dose">{{ e.dose }}</span></div>{% if e.name|muscles %}<div class="ex-muscles">{{ e.name|muscles }}</div>{% endif %}</div>
+      {% else %}
+      <div class="ex live {{ e.tag }}" id="ex-{{ e.id }}" data-rest="{{ 90 if 'Main' in b.name else 60 }}">
+        <div class="ex-head">
+          <span class="ex-name">{{ e.name }}{% if e.pill %}<span class="pill {{ e.tag }}">{{ e.pill }}</span>{% endif %}</span>
+          <span class="ex-dose">{{ e.dose }}</span>
+        </div>
+        {% if e.name|muscles %}<div class="ex-muscles">{{ e.name|muscles }}</div>{% endif %}
+        {% if e.note %}<details class="cue"><summary>cues</summary><p>{{ e.note }}</p></details>{% endif %}
+        {% if e.last %}
+          <div class="last">Last ({{ e.last[0].started_at|day }}): {% for st in e.last %}{{ st|setfmt }}{{ ', ' if not loop.last }}{% endfor %}</div>
+        {% endif %}
+        {% if e.hint %}<div class="hint">{{ e.hint }}</div>{% endif %}
+        <div class="done-sets">
+          {% for st in e.done %}
+            <span class="setchip" data-id="{{ st.id }}">{{ st|setfmt }}<button type="button" class="x" data-del="{{ url_for('delete_set', set_id=st.id) }}" aria-label="delete">×</button></span>
+          {% endfor %}
+        </div>
+        <form class="setform" method="post" action="{{ url_for('log_set', session_id=s.id) }}">
+          <input type="hidden" name="exercise_id" value="{{ e.id }}">
+          <input type="hidden" name="exercise_name" value="{{ e.name }}">
+          <label><span>lb</span><input name="weight" inputmode="decimal" value="{{ '%g'|format(e.prefill_weight) if e.prefill_weight else '' }}" placeholder="BW"></label>
+          {% if e.track == 'time' %}
+          <label><span>sec</span><input name="seconds" inputmode="numeric" value="{{ (e.done[-1].seconds if e.done else (e.last[0].seconds if e.last else '')) or '' }}"></label>
+          {% else %}
+          <label><span>reps</span><input name="reps" inputmode="numeric" value="{{ e.prefill_reps or '' }}"></label>
+          {% endif %}
+          <button class="btn primary">Log set{% if e.plan %} <span class="count">{{ e.done|length + 1 }}/{{ e.plan[0] }}</span>{% endif %}</button>
+        </form>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </section>
+  {% else %}
+  <details class="block quiet">
+    <summary class="block-title"><span>{{ b.name }}</span><span class="meta">{{ b.meta }} · {{ b.exercises|length }} moves</span></summary>
+    {% for e in b.exercises %}
+      <div class="ex {{ e.tag }}"><div class="ex-head"><span class="ex-name">{{ e.name }}{% if e.pill %}<span class="pill {{ e.tag }}">{{ e.pill }}</span>{% endif %}</span><span class="ex-dose">{{ e.dose }}</span></div>{% if e.name|muscles %}<div class="ex-muscles">{{ e.name|muscles }}</div>{% endif %}
+      {% if e.note %}<div class="ex-note">{{ e.note }}</div>{% endif %}</div>
+    {% endfor %}
+  </details>
+  {% endif %}
+{% endfor %}
+
+<section class="chat" id="coach">
+  <h2 class="sec">Coach</h2>
+  {% set chat_url = url_for('session_ask', session_id=s.id) %}
+  {% include "_chat.html" %}
+</section>
+
+{% if not s.finished_at %}
+<a class="btn primary big wide" href="{{ url_for('finish', session_id=s.id) }}">Finish workout</a>
+{% else %}
+<p class="muted">Finished {{ s.finished_at|day }}{% if s.feel %} · felt {{ s.feel }}/5{% endif %}{% if s.notes %} — {{ s.notes }}{% endif %}</p>
+{% endif %}
+<form method="post" action="{{ url_for('delete_session', session_id=s.id) }}" class="danger-zone"
+      data-confirm="Delete this session and its sets?"><button class="btn ghost sm">Delete session</button></form>
+
+<div class="restbar" hidden><span>Rest</span><b class="rest-t">1:30</b><button type="button" class="btn sm ghost rest-stop">Skip</button></div>
+{% endblock %}

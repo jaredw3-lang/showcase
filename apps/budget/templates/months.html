@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Month by month</h1>
+<p class="muted small">Spending each month, with big home projects (Home Projects) taken out in the last column. This month is so far. “On pace” is everyday spending so far ÷ days gone × days in the month; home projects count as paid, not extrapolated.</p>
+<div class="card">
+  <table class="mtable">
+    <thead><tr><th>Month</th><th>Spent</th><th>home projects</th><th>Without</th></tr></thead>
+    <tbody>
+      {% for m in rows %}
+        <tr>
+          <td><a href="{{ url_for('home', view='month', d=m.start) }}">{{ m.start.strftime('%b %Y') }}</a></td>
+          <td>{{ m.spent|money(false) }}</td>
+          <td class="muted">{{ m.projects|money(false) if m.projects else '–' }}</td>
+          <td><strong>{{ m.without|money(false) }}</strong></td>
+        </tr>
+        {% if m.pace %}
+          <tr class="pace">
+            <td class="muted small">on pace<br>day {{ m.pace.days }} of {{ m.pace.of }}</td>
+            <td>{{ m.pace.spent|money(false) }}</td>
+            <td></td>
+            <td><strong>{{ m.pace.without|money(false) }}</strong></td>
+          </tr>
+        {% endif %}
+      {% endfor %}
+    </tbody>
+    {% if avg %}
+      <tfoot><tr><td class="small">Average, last {{ done }} full month{{ 's' if done != 1 }}</td>
+        <td>{{ avg.spent|money(false) }}</td><td></td><td><strong>{{ avg.without|money(false) }}</strong></td></tr></tfoot>
+    {% endif %}
+  </table>
+</div>
+{% endblock %}

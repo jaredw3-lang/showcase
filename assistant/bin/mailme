@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Email files (and a note) from the home Mac to Alex. Alex asked 2026-12-07.
+
+  mailme "Subject" file1.pdf file2.docx            attach files
+  mailme "Subject" --body "a short note" file.pdf  with a note
+  mailme "Subject" --body-file note.txt a.pdf b.jpg
+  mailme "Subject" --html-file note.html a.pdf     formatted email (headings, lists)
+  mailme "Subject" --dry-run file.pdf              check only, send nothing
+
+Sends through Gmail SMTP as Alex, using MAILME_FROM / MAILME_APP_PASSWORD
+from ~/code/chief-of-staff/.env (a Gmail app password; the Claude Gmail
+connector can't attach files from this Mac).
+
+Security (threat model: an outside attacker steering the bot, e.g. through
+an email or web page, to send Alex's files out):
+- The recipient is fixed to Alex's own address; no argument changes it.
+- Allowlist, not denylist: only document/image types (pdf, docx, xlsx,
+  jpg, png, txt, md, csv, ...), only under the home folder or /tmp, never
+  inside ~/Library, a hidden (dot) folder, ~/code or ~/ai-memory.
+- Contents are scanned: a file holding any value from a .env file under
+  ~/code (the app password included) or a token/key pattern is refused,
+  so renaming or copying a secret doesn't get it through.
+- 18 MB of files per email (Gmail's 25 MB after encoding), 20 emails a day.
+  Every attempt is logged to ~/.local/state/mailme.jsonl before sending.
+
+Exit codes: 0 sent (or dry run ok), 1 refused / bad input, 3 Gmail refused,
+4 daily limit, 5 not set up.
+"""
+import argparse
+import datetime
+import json
+import mimetypes
+import os
+import re
+import smtplib
+import ssl
+import sys
+from email.message import EmailMessage
+from pathlib import Path
+
+# The only recipient is the account it sends from (MAILME_FROM): nothing
+# the bot passes in can point it at anyone else.
+HOME = Path.home()
+ENV_FILE = HOME / "code" / "chief-of-staff" / ".env"
+LOG = HOME / ".local" / "state" / "mailme.jsonl"
+MAX_BYTES = 18 * 1024 * 1024
+MAX_PER_DAY = 20
+
+ALLOWED_EXTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".pages",
+                ".numbers", ".key", ".rtf", ".txt", ".md", ".csv", ".html",
+                ".jpg", ".jpeg", ".png", ".gif", ".heic", ".webp", ".svg",
+                ".mp3", ".m4a", ".mp4", ".mov", ".zip", ".ics", ".gpx"}
+BLOCKED_TOP = {"Library", "code", "ai-memory"}  # under the home folder
+TOKEN_RE = re.compile(
+    rb"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)|\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}"
+    rb"|\bxox[abpr]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+    rb"|\bops_[A-Za-z0-9_-]{30,}|\bAIza[0-9A-Za-z_-]{35}")
+
+
+class Refused(Exception):
+    pass
+
+
+def read_env(path=ENV_FILE):
+    env = {}
+    try:
+        for line in open(path, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line.startswith("export "):
+                line = line[7:]
+            if "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip("\"'")
+    except OSError:
+        pass
+    return env
+
+
+def secret_values(root=None):
+    """Values from .env files under ~/code: refuse files that contain them."""
+    root = Path(root or HOME / "code")
+    vals = set()
+    for depth in ("*/.env", "*/*/.env", ".env"):
+        for f in root.glob(depth):
+            vals.update(v for v in read_env(f).values() if len(v) >= 12)
+    tg = HOME / ".claude" / "channels" / "telegram" / ".env"
+    vals.update(v for v in read_env(tg).values() if len(v) >= 12)
+    return {v.encode() for v in vals}
+
+
+def check_file(p, home=None, secrets=frozenset()):
+    """Return the resolved Path if it may be sent; raise Refused otherwise."""
+    home = Path(home or HOME).resolve()
+    try:
+        rp = Path(p).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise Refused(f"{p}: not found")
+    if not rp.is_file():
+        raise Refused(f"{p}: not a file")
+    tmp = Path("/tmp").resolve()
+    if home in rp.parents:
+        parts = rp.relative_to(home).parts
+        if parts[0] in BLOCKED_TOP:
+            raise Refused(f"{p}: files in ~/{parts[0]} can't be emailed (copy it elsewhere first)")
+    elif tmp in rp.parents:
+        parts = rp.relative_to(tmp).parts
+    else:
+        raise Refused(f"{p}: only files in your home folder or /tmp can be sent")
+    if any(x.startswith(".") for x in parts):
+        raise Refused(f"{p}: hidden files and folders can't be emailed")
+    if rp.suffix.lower() not in ALLOWED_EXTS:
+        raise Refused(f"{p}: {rp.suffix or 'no extension'} files can't be emailed "
+                      "(documents, images, text, media and zip only)")
+    try:
+        data = rp.read_bytes()
+    except OSError as e:
+        raise Refused(f"{p}: can't read it ({e.strerror})")
+    if TOKEN_RE.search(data) or any(s in data for s in secrets):
+        raise Refused(f"{p}: refused, it contains what looks like a password, key or token")
+    return rp, data
+
+
+def sent_today(log=LOG, now=None):
+    today = (now or datetime.datetime.now()).date().isoformat()
+    n = 0
+    try:
+        for line in open(log):
+            try:
+                if json.loads(line).get("at", "").startswith(today):
+                    n += 1
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return n
+
+
+def clean_subject(s):
+    s = re.sub(r"[\r\n\t]+", " ", s).strip()
+    if not s:
+        raise Refused("subject is empty")
+    return s[:200]
+
+
+def html_to_text(h):
+    t = re.sub(r"(?is)<(script|style).*?</\1>", "", h)
+    t = re.sub(r"(?i)<li[^>]*>", "\n- ", t)
+    t = re.sub(r"(?i)<br\s*/?>|</(p|h[1-6]|li|tr|div)>", "\n", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    import html as _h
+    t = _h.unescape(t)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(l.strip() for l in t.splitlines())).strip()
+
+
+def build(frm, subject, body, files, html_body=None):
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = frm, frm, subject
+    m.set_content(body or (html_to_text(html_body) if html_body else "Sent from the home Mac."))
+    if html_body:
+        m.add_alternative(html_body, subtype="html")
+    for name, data in files:
+        mt = (mimetypes.guess_type(name)[0] or "application/octet-stream").split("/", 1)
+        m.add_attachment(data, maintype=mt[0], subtype=mt[1], filename=name)
+    return m
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Refused(f"bad arguments: {message}. Usage: mailme \"Subject\" [--body TEXT] file ...")
+
+
+def run(argv):
+    ap = Parser(prog="mailme", description="Email files to yourself (only).")
+    ap.add_argument("subject")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--body", default="")
+    ap.add_argument("--body-file")
+    ap.add_argument("--html-file")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_intermixed_args(argv)
+
+    if os.environ.get("PARTNER_HOME"):
+        raise Refused("mailme sends to Alex only; it isn't set up for Sam's bot.")
+    subject = clean_subject(a.subject)
+    secrets = secret_values()
+    body = a.body
+    if a.body_file:
+        body = check_file(a.body_file, secrets=secrets)[1].decode("utf-8", "replace")
+    elif TOKEN_RE.search(body.encode()) or any(s in body.encode() for s in secrets):
+        raise Refused("refused: the note contains what looks like a password, key or token")
+    html_body = None
+    if a.html_file:
+        html_body = check_file(a.html_file, secrets=secrets)[1].decode("utf-8", "replace")
+    files = [(f.name, data) for f, data in (check_file(p, secrets=secrets) for p in a.files)]
+    total = sum(len(d) for _, d in files) + len(body)
+    if total > MAX_BYTES:
+        raise Refused(f"too big: {total/1e6:.1f} MB of files (limit 18 MB per email)")
+    if not files and not body.strip() and not html_body:
+        raise Refused("nothing to send: give files or --body")
+    if sent_today() >= MAX_PER_DAY:
+        print(f"daily limit reached ({MAX_PER_DAY} emails)")
+        return 4
+
+    env = read_env()
+    frm, pw = env.get("MAILME_FROM"), env.get("MAILME_APP_PASSWORD")
+    if not frm or not pw:
+        print(f"not set up: MAILME_FROM / MAILME_APP_PASSWORD missing in {ENV_FILE}")
+        return 5
+    names = [n for n, _ in files]
+    msg = build(frm, subject, body, files, html_body)
+    if a.dry_run:
+        print(f"dry run ok: would send to {frm}: {subject!r} with {names}")
+        return 0
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"),
+                             "subject": subject, "files": names}) + "\n")
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(),
+                              timeout=60) as s:
+            s.login(frm, pw)
+            s.send_message(msg)
+    except (smtplib.SMTPException, OSError, UnicodeError) as e:
+        print(f"Gmail refused: {type(e).__name__}")
+        return 3
+    print(f"sent to {frm}: {subject!r} with {len(names)} file(s): {', '.join(names)}")
+    return 0
+
+
+def main(argv=None):
+    try:
+        return run(sys.argv[1:] if argv is None else argv)
+    except Refused as e:
+        print(e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Log{% endblock %}
+{% block heading %}Log{% endblock %}
+{% block subheading %}
+  <div class="sub">What the app did on its own, so it's never a mystery.</div>
+{% endblock %}
+
+{% block content %}
+<section>
+  <div class="card">
+    <table class="log">
+      {% for e in entries %}
+        <tr>
+          <td class="at">{{ e.at[5:16]|replace('T', ' ') }}</td>
+          <td class="kind">{{ e.kind }}</td>
+          <td>{{ e.detail }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+    {% if not entries %}<div class="empty">Nothing logged yet.</div>{% endif %}
+  </div>
+</section>
+{% endblock %}

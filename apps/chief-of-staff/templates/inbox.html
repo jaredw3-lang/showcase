@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Inbox{% endblock %}
+{% block heading %}Inbox{% endblock %}
+{% block subheading %}
+  <div class="sub">Things spotted in your email. Nothing here has changed your
+    list — it goes on, or comes off, only when you say so.</div>
+{% endblock %}
+
+{% block content %}
+
+{# The other direction: email that proves something is already finished. It is
+   never acted on automatically. A wrong suggestion is noise you dismiss; a
+   wrong tick-off would take real work off the one screen you check and you
+   would never know. So it asks, and it shows the evidence it is asking from. #}
+{% if finished %}
+<section>
+  <h2>Looks like you've done these <span class="n">{{ finished|length }}</span></h2>
+  <div class="card">
+    {% for s in finished %}
+      <div class="sugg">
+        <strong>{{ s.title }}</strong>
+        {% if s.rationale %}<div class="why">{{ s.rationale }}</div>{% endif %}
+        <div class="src">{{ s.source_desc or 'from email' }}{% if s.notes %} — {{ s.notes }}{% endif %}</div>
+        <div class="row tight" style="margin-top:10px;align-items:center">
+          <form method="post" action="{{ url_for('inbox_action', sugg_id=s.id, action='accept') }}">
+            <button class="primary" type="submit">Tick it off</button>
+          </form>
+          <form method="post" action="{{ url_for('inbox_action', sugg_id=s.id, action='dismiss') }}">
+            <button class="link" type="submit">No, still to do</button>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <h2>Might be worth doing <span class="n">{{ pending|length }}</span></h2>
+  <div class="card">
+    {% for s in pending %}
+      <div class="sugg">
+        <form method="post" action="{{ url_for('inbox_action', sugg_id=s.id, action='accept') }}">
+          <input type="text" name="title" value="{{ s.title }}">
+          {% if s.rationale %}<div class="why">{{ s.rationale }}</div>{% endif %}
+          <div class="src">{{ s.source_desc or 'from email' }}{% if s.notes %} — {{ s.notes }}{% endif %}</div>
+
+          <div class="row tight" style="margin-top:10px;align-items:center">
+            <input type="date" name="due_date" value="{{ s.due_date or '' }}"
+                   style="max-width:150px" aria-label="Date">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+              <input type="checkbox" name="hard" style="width:auto" checked> Hard deadline
+            </label>
+            <select name="area" style="max-width:130px" aria-label="Area">
+              <option value="">Area…</option>
+              {% for a in AREAS %}
+                <option value="{{ a }}" {{ 'selected' if s.area == a }}>{{ a }}</option>
+              {% endfor %}
+            </select>
+            <button class="primary" type="submit">Add to list</button>
+          </div>
+        </form>
+        <form method="post" action="{{ url_for('inbox_action', sugg_id=s.id, action='dismiss') }}"
+              style="margin-top:6px">
+          <button class="link">Not a thing — dismiss</button>
+        </form>
+      </div>
+    {% endfor %}
+
+    {% if not pending %}
+      <div class="empty">
+        {% if email_on %}Nothing new to add. Run a scan below if you want to check now.
+        {% else %}Email scanning is off. Set GMAIL_APP_PASSWORD and ANTHROPIC_API_KEY in .env.{% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <form method="post" action="{{ url_for('inbox_scan') }}" class="row tight">
+    <button {{ 'disabled' if not email_on }}>Scan last 3 days</button>
+    <button name="days" value="14" {{ 'disabled' if not email_on }}>Scan last 14 days</button>
+  </form>
+  <p class="note" style="margin-top:8px">
+    Reads recent inbox headers over IMAP, read-only — a scan can't mark anything
+    read, move it, or delete it. A dismissed suggestion is never raised again.
+    Each scan asks two questions of the same messages: is there anything new
+    here to do, and does anything here prove something is already done.
+  </p>
+</section>
+
+{% if recent %}
+<section>
+  <details class="fold">
+    <summary>Accepted recently ({{ recent|length }})</summary>
+    <div class="card">
+      {% for s in recent %}
+        <div class="sugg">
+          <strong>{{ s.title }}</strong>
+          <span class="note">{{ 'ticked off' if s.kind == 'done' else 'added' }}</span>
+          <div class="src">{{ s.source_desc }}</div>
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{% if dismissed %}
+<section>
+  <details class="fold">
+    <summary>Dismissed ({{ dismissed|length }})</summary>
+    <div class="card">
+      {% for s in dismissed %}
+        <div class="sugg">
+          <span class="note">{{ s.title }}</span>
+          <div class="src">{{ s.source_desc }}</div>
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{% endblock %}

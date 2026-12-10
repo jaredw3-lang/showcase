@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Phone{% endblock %}
+{% block heading %}Talk to your bot{% endblock %}
+{% block subheading %}
+  <div class="sub">Hold the Action Button, talk, and it goes to your Telegram bot.</div>
+{% endblock %}
+
+{% block content %}
+<section>
+  <div class="card pad">
+    <p class="note">Press the Action Button, say what you want, and it goes to
+      your bot as if you'd typed it in Telegram. Your words show up in the chat
+      as 🎤, and the answer comes right under them.
+      In the <b>Shortcuts</b> app, tap <b>+</b> (top right) and add these actions:</p>
+
+    <ol class="steps">
+      <li><b>Dictate Text</b>. Set Stop Listening to <i>After Pause</i>.</li>
+      <li><b>Get Contents of URL</b>, then tap <i>Show More</i>:
+        <div class="kv"><span>URL</span><code>{{ request.url_root }}api/voice/sam</code></div>
+        <div class="kv"><span>Method</span><code>POST</code></div>
+        <div class="kv"><span>Header key</span><code>X-Voice-Token</code></div>
+        <div class="kv"><span>Header value</span><code class="token">{{ voice_token }}</code></div>
+        <div class="kv"><span>Body</span><code>JSON</code>: add one Text field named
+          <code>text</code>, set to the <b>Dictated Text</b> variable</div>
+      </li>
+      <li><b>Get Dictionary Value</b>, key <code>spoken</code></li>
+      <li><b>If</b> Dictionary Value <i>has any value</i>, then <b>Speak Text</b>
+        the Dictionary Value. It stays quiet when it works and only speaks up
+        if something went wrong.</li>
+    </ol>
+
+    <p class="note">Name it <b>Ask my bot</b>. Then Settings → Action Button →
+      swipe to <b>Shortcut</b> → choose <b>Ask my bot</b>. Tailscale has to be
+      on, the same as for this app.</p>
+
+    <p class="note">Tip: copy the URL and header value from this page on your
+      phone (tap and hold), rather than typing them.</p>
+
+    <p class="note">That header value is the key to your bot. Treat it like a password.</p>
+  </div>
+</section>
+{% endblock %}

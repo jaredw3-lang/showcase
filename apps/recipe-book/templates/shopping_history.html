@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Shopping lists{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">← Library</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>Shopping lists</h1>
+  <div class="source">Every list you've made, with what you ticked off.</div>
+</div>
+
+
+{% if want %}
+  <form method="post" action="{{ url_for('new_shopping_list') }}" style="margin-bottom:18px">
+    <button class="btn btn-primary" type="submit" style="width:100%">
+      🛒 New list from the {{ want | length }} thing{{ '' if want | length == 1 else 's' }} I want to make
+    </button>
+  </form>
+{% else %}
+  <p class="hint" style="text-align:center; margin-bottom:18px">
+    Star recipes in the library, or tick a few, to start a list.
+  </p>
+{% endif %}
+
+{% if lists %}
+  <div class="recipe-list">
+    {% for l in lists %}
+      <div class="recipe-card">
+        <a class="hit" href="{{ url_for('shopping_list', list_id=l.id) }}">
+          <div class="thumb">{{ '✓' if l.total and l.bought == l.total else '🛒' }}</div>
+          <div class="body">
+            <h3>{{ l.name or 'Shopping list ' ~ (l.created_at | day) }}</h3>
+            <div class="source">{{ l.created_at | day }}</div>
+            <div class="meta">
+              <span>{{ l.total }} item{{ '' if l.total == 1 else 's' }}</span>
+              {% if l.total %}
+                <span>{{ l.bought }} bought</span>
+                {% if l.bought == l.total %}<span class="pill">done</span>{% endif %}
+              {% endif %}
+              {% if l.recipe_ids %}<span>{{ l.recipe_ids | length }} recipes</span>{% endif %}
+            </div>
+          </div>
+        </a>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty">
+    <div class="big">🛒</div>
+    <p>No lists yet.</p>
+  </div>
+{% endif %}
+
+{% endblock %}

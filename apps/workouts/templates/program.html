@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ w.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="seg">
+  {% for x in workouts %}<a href="{{ url_for('program', code=x.code) }}" class="{{ 'on c-' ~ x.code|lower if x.id == w.id }}">{{ x.code }}</a>{% endfor %}
+</div>
+<h1>{{ w.name }}</h1>
+<p class="lede">{{ w.lede }}</p>
+<form method="post" action="{{ url_for('start', code=w.code) }}"><button class="btn primary">Start this workout</button></form>
+<p class="muted small">Green = prevention work · pink = loaded ATG. Tap an exercise to edit it — every edit lands in <a href="{{ url_for('changes') }}">the change history</a> and can be reverted.</p>
+
+{% for b in w.blocks %}
+<section class="block">
+  <div class="block-title"><span>{{ b.name }}</span><span class="meta">{{ b.meta }}</span></div>
+  {% for e in b.exercises %}
+  <details class="ex {{ e.tag }}" id="ex-{{ e.id }}">
+    <summary>
+      <div class="ex-head"><span class="ex-name">{{ e.name }}{% if e.pill %}<span class="pill {{ e.tag }}">{{ e.pill }}</span>{% endif %}</span><span class="ex-dose">{{ e.dose }}</span></div>{% if e.name|muscles %}<div class="ex-muscles">{{ e.name|muscles }}</div>{% endif %}
+      {% if e.note %}<div class="ex-note">{{ e.note }}</div>{% endif %}
+    </summary>
+    <form class="edit" method="post" action="{{ url_for('exercise_edit', exercise_id=e.id) }}">
+      <label>Name <input name="name" value="{{ e.name }}"></label>
+      <label>Dose <input name="dose" value="{{ e.dose }}"></label>
+      <label>Note <textarea name="note" rows="3">{{ e.note }}</textarea></label>
+      <label>Log as
+        <select name="track">
+          {% for t, lbl in [('load','weight + reps'),('time','seconds'),('none','not logged')] %}
+          <option value="{{ t }}" {{ 'selected' if e.track == t }}>{{ lbl }}</option>{% endfor %}
+        </select></label>
+      <label>Why <input name="why" placeholder="e.g. 35s got easy"></label>
+      <button class="btn">Save change</button>
+      {% if e.track != 'none' %}<a class="small" href="{{ url_for('lift', name=e.name) }}">History for this lift →</a>{% endif %}
+    </form>
+  </details>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

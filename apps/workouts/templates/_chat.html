@@ -1,0 +1,7 @@
+<div class="thread" data-url="{{ chat_url }}">
+  {% for m in messages %}<div class="msg {{ m.role }}">{{ m.content }}</div>{% endfor %}
+</div>
+<form class="ask" method="post" action="{{ chat_url }}">
+  <textarea name="q" rows="2" placeholder="{{ 'Ask anything — or tell it what you did: “bench 35 × 10, 9, 8”' if coach_on else 'Notes (no API key set — the coach is off)' }}"></textarea>
+  <button class="btn primary">Send</button>
+</form>

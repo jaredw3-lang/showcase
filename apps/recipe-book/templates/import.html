@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Import a conversation{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">Cancel</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>Import a conversation</h1>
+  <div class="source">
+    Planning something, or working out what went wrong — paste the whole thing.
+  </div>
+</div>
+
+
+{% if not ai_ready %}
+  <div class="card warn">
+    <p>No <code>ANTHROPIC_API_KEY</code> in <code>.env</code>, so this can't run yet.</p>
+  </div>
+{% endif %}
+
+<form method="post" action="{{ url_for('import_extract') }}">
+  <div class="card">
+    <textarea name="raw" rows="16" required autofocus
+      placeholder="Paste the conversation here — both sides, however it copies out.
+
+A planning chat becomes new recipes (a pizza party might yield four: dough, sauce, two pizzas).
+A cooking chat becomes questions and suggested lessons on a recipe you already have."
+      >{{ raw or '' }}</textarea>
+    <p class="hint">
+      Nothing is saved until you review it. The text is archived either way, so a
+      poor read can be redone later without hunting down the original chat.
+    </p>
+  </div>
+
+  <button class="btn btn-primary" type="submit" style="width:100%"
+          {{ 'disabled' if not ai_ready }}>Read this conversation</button>
+</form>
+
+{% endblock %}

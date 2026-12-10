@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Review the import{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('import_page') }}">Start over</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>What I found</h1>
+  <div class="source">{{ result.summary }}</div>
+  <div class="meta" style="margin-top:8px">
+    <span class="pill">{{ result.kind }}</span>
+    <span>{{ result.recipes | length }} recipe{{ '' if result.recipes | length == 1 else 's' }}</span>
+    <span>{{ result.adjustments | length }} lesson{{ '' if result.adjustments | length == 1 else 's' }}</span>
+    <span>{{ result.questions | length }} question{{ '' if result.questions | length == 1 else 's' }}</span>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('import_save') }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <input type="hidden" name="import_id" value="{{ import_id }}">
+
+  {% if result.recipes %}
+    <p class="hint" style="margin-bottom:10px">
+      Untick anything you don't want. Titles are editable.
+    </p>
+    {% for r in result.recipes %}
+      <div class="card">
+        <label class="inline" style="margin-bottom:12px">
+          <input type="checkbox" name="recipe" value="{{ loop.index0 }}" checked>
+          <input type="text" name="title_{{ loop.index0 }}" value="{{ r.title }}"
+                 style="font-weight:650; font-size:17px">
+        </label>
+
+        <div class="meta" style="margin-bottom:10px">
+          {% if r.servings %}<span>Serves {{ r.servings }}</span>{% endif %}
+          {% if r.total_time %}<span>{{ r.total_time }}</span>{% endif %}
+          {% for t in r.tags %}<span class="pill">{{ t }}</span>{% endfor %}
+        </div>
+
+        {% if r.ingredients %}
+          <ul class="ingredients">
+            {% for i in r.ingredients %}<li>{{ i }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+
+        {% if r.steps %}
+          <ol class="steps" style="margin-top:12px">
+            {% for s in r.steps %}<li>{{ s }}</li>{% endfor %}
+          </ol>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  {# Every lesson shows the quote it came from. If the evidence doesn't support
+     the lesson, that's visible here rather than discovered three cooks later. #}
+  {% if result.adjustments %}
+    <div class="card suggested">
+      <h2>Lessons — saved as suggestions</h2>
+      <p class="hint" style="margin:-6px 0 12px">
+        These won't join “how I make it now” until you keep them. Each shows the
+        line it came from — check the quote actually supports it.
+      </p>
+      {% for a in result.adjustments %}
+        <label class="inline keep" style="border-bottom:1px solid var(--line)">
+          <input type="checkbox" name="adjustment" value="{{ loop.index0 }}" checked>
+          <span>
+            <span class="adj-kind">{{ a.kind }}</span> {{ a.text }}
+            {% if a.dish %}<span class="muted">· {{ a.dish }}</span>{% endif %}
+            <div class="evidence">“{{ a.evidence }}”</div>
+          </span>
+        </label>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if not result.recipes and recipes %}
+    <div class="card">
+      <h2>Attach to</h2>
+      <select name="attach_to">
+        <option value="">— pick a recipe —</option>
+        {% for r in recipes %}<option value="{{ r.id }}">{{ r.title }}</option>{% endfor %}
+      </select>
+      <p class="hint">No new dishes here, so these lessons need a recipe to live on.</p>
+    </div>
+  {% endif %}
+
+  {% if result.questions %}
+    <details class="card">
+      <summary><h2 style="display:inline">Questions you asked</h2></summary>
+      <div style="margin-top:10px">
+        {% for q in result.questions %}
+          <div class="qa">
+            <div class="q">{{ q.question }}</div>
+            <div class="a">{{ q.answer }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
+
+  <button class="btn btn-primary" type="submit" style="width:100%">Save to the book</button>
+</form>
+
+{% endblock %}

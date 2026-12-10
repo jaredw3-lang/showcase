@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Claude Code Remote Control: sessions on this Mac you can open from the Claude app. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.claude.remote-control</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/YOU/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>/Users/YOU/code</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/YOU/.local/bin/claude</string>
+		<string>remote-control</string><string>--name</string><string>home-mac</string>
+	</array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>StandardOutPath</key>
+	<string>/Users/YOU/Library/Logs/claude-rc/out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOU/Library/Logs/claude-rc/err.log</string>
+</dict>
+</plist>

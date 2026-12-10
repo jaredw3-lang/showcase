@@ -1,0 +1,23 @@
+{
+  "name": "Chief of Staff",
+  "short_name": "Chief",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#2f6f4f",
+  "description": "To-dos, upcoming events, and the nudges that make sure they happen.",
+  "shortcuts": [
+    {
+      "name": "Say it all out loud",
+      "short_name": "Brain dump",
+      "description": "One box you talk into; it becomes separate tasks.",
+      "url": "/capture"
+    },
+    {
+      "name": "Everything",
+      "short_name": "Everything",
+      "url": "/tasks"
+    }
+  ]
+}

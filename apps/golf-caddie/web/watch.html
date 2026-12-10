@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<meta name="robots" content="noindex">
+<title>Live game</title>
+<style>
+  :root { --green:#14532d; --green2:#166534; --bg:#f4f1ea; --card:#fff; --red:#b91c1c; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+         background:var(--bg); color:#1c1c1e; min-height:100dvh; }
+  header { background:var(--green); color:#fff; padding:max(14px,env(safe-area-inset-top)) 16px 14px 16px;
+           font-weight:600; font-size:18px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:2; }
+  header a { color:#fff; text-decoration:none; font-size:22px; line-height:1; }
+  .backbtn { display:block; text-align:center; background:var(--green); color:#fff; text-decoration:none; font-weight:600; border-radius:12px; padding:12px; }
+  header .dot { margin-left:auto; font-size:13px; font-weight:600; display:flex; align-items:center; gap:6px; }
+  header .dot::before { content:''; width:9px; height:9px; border-radius:50%; background:#4ade80; animation:pulse 2s infinite; }
+  header .dot.off::before { background:#9ca3af; animation:none; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  main { padding:14px 16px 32px; display:flex; flex-direction:column; gap:14px; max-width:640px; margin:0 auto; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:#6b7280; margin:8px 2px 0; font-weight:700; }
+  .card { background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .muted { color:#6b7280; font-size:14px; }
+  .stand { display:grid; grid-template-columns:repeat(var(--n),1fr); gap:6px; text-align:center; }
+  .stand .nm { font-size:13px; color:#6b7280; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stand .pt { font-size:24px; font-weight:700; }
+  .stand .money { font-size:13px; }
+  .pos { color:var(--green2); } .neg { color:var(--red); }
+  .now { font-size:19px; font-weight:700; }
+  .now small { display:block; font-size:13px; font-weight:400; color:#6b7280; }
+  .result { font-weight:600; text-align:center; padding:10px; border-radius:12px; background:#eef2ee; }
+  table.sheet { width:100%; border-collapse:collapse; font-size:14px; }
+  table.sheet th, table.sheet td { padding:5px 3px; text-align:center; border-bottom:1px solid #eee; }
+  table.sheet th:first-child, table.sheet td:first-child { text-align:left; }
+  .over { text-align:center; padding:40px 16px; }
+</style>
+</head>
+<body>
+<header><a id="back" href="/games" hidden>←</a><span id="title">⛳ Live game</span><span class="dot off" id="dot">…</span></header>
+<main id="main"><div class="muted" style="text-align:center">Loading…</div></main>
+<script>
+// Read-only view of a game someone is scoring on their phone (see live.js).
+const ID = location.pathname.split('/').pop();
+const main = document.getElementById('main'), dot = document.getElementById('dot');
+let mine = false, kind = null, last = null, updated = 0, timer = null;
+
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function money(v){ const a=Math.abs(v); const s=(a%1? a.toFixed(2): String(a)); return (v>0?'+$':v<0?'−$':'$')+s; }
+function ago(t){ const m=Math.round((Date.now()/1000-t)/60); return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' hr ago'; }
+
+function loadRules(k){
+  return new Promise((ok, bad)=>{ const s=document.createElement('script'); s.src='/'+k+'-rules.js'; s.onload=ok; s.onerror=bad; document.head.append(s); });
+}
+
+async function poll(){
+  try{
+    const r = await fetch('/api/watch/'+encodeURIComponent(ID), {cache:'no-store'});
+    if(r.status===404){ over(); return; }
+    const d = await r.json();
+    if(!kind){ kind = d.kind; await loadRules(kind); }
+    mine = !!d.mine;
+    if(mine){ const b = document.getElementById('back'); b.href = '/'+kind; b.hidden = false; }
+    const text = JSON.stringify(d.game);
+    updated = d.updated;
+    if(text!==last){ last = text; render(d.game); }
+    status(true);
+  }catch(_){ status(false); }
+  timer = setTimeout(poll, document.hidden ? 30000 : 5000);
+}
+// back on the page: refresh now rather than waiting out the slow background timer
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && kind){ clearTimeout(timer); poll(); } });
+
+function status(ok){
+  dot.className = 'dot'+(ok?'':' off');
+  dot.textContent = ok ? 'LIVE' : 'reconnecting';
+  const u = document.getElementById('upd'); if(u) u.textContent = 'Updated '+ago(updated)+'. Refreshes by itself.';
+}
+
+function over(){
+  dot.className='dot off'; dot.textContent='ended';
+  main.innerHTML='';
+  const c = el('div','card over'); c.append(el('div','now','This game is over'),
+    el('div','muted','Or the scorekeeper stopped sharing it. Live links work for a day after the last score.'));
+  main.append(c);
+}
+
+function standings(game, totals, nets, signed){
+  const s = el('div','card stand'); s.style.setProperty('--n', game.players.length);
+  game.players.forEach((p,i)=>{
+    const v = totals[i], c = el('div');
+    c.append(el('div','nm',p),
+      el('div','pt '+(signed?(v>0?'pos':v<0?'neg':''):''),(signed&&v>0?'+':'')+v),
+      el('div','money '+(nets[i]>0?'pos':nets[i]<0?'neg':''), money(nets[i])));
+    s.append(c);
+  });
+  return s;
+}
+
+// ---------- Wolf ----------
+function renderWolf(game){
+  document.getElementById('title').textContent = '🐺 Wolf';
+  const res = run(game), nets = settle(game), name = i => game.players[i];
+  let done = 0, next = 0;
+  for(let h=1;h<=18;h++){ if(res.holes[h].outcome){ done=h; } else if(!next) next=h; }
+  const out = [standings(game, res.totals, nets, false)];
+
+  if(next){
+    const c = el('div','card'), n = el('div','now');
+    n.append(el('small',null,'Now: hole '+next+(res.holes[next].carryIn?` · ${res.holes[next].carryIn+1}× points (carry)`:'')),
+      document.createTextNode('🐺 '+name(wolfFor(game,next))+' is the Wolf'));
+    const hole = game.holes[next]||{};
+    c.append(n);
+    if(hole.choice) c.append(el('div','muted', hole.choice==='partner' ? 'Took '+name(hole.partner)+' as partner' : hole.choice==='lone' ? 'Going Lone Wolf' : 'Called Blind Wolf'));
+    out.push(c);
+  }
+  if(done){
+    const r = res.holes[done], hole = game.holes[done];
+    let t;
+    if(r.outcome==='tie') t = 'Tied'+(game.settings.carryTies?': points carry':'');
+    else {
+      const got = r.points.map((p,i)=>[i,p]).filter(([,p])=>p>0).map(([i,p])=>`${name(i)} +${p}`).join(', ');
+      const lbl = hole.choice==='partner' ? (r.outcome==='wolf'?'Wolf team wins':'Wolf team loses')
+        : (hole.choice==='blind'?'Blind Wolf ':'Lone Wolf ')+(r.outcome==='wolf'?'wins!':'loses');
+      t = lbl+': '+got;
+    }
+    out.push(el('div','result','Hole '+done+': '+t));
+  }
+
+  const t = el('table','sheet'), head = el('tr');
+  head.append(el('th',null,'Hole'), el('th',null,'Wolf'));
+  game.players.forEach(p=>head.append(el('th',null,p.slice(0,6))));
+  t.append(head);
+  for(let h=1;h<=18;h++){
+    const hole = game.holes[h]||{}, r = res.holes[h];
+    if(!r.outcome) continue;
+    const tr = el('tr'), call = {partner:'+'+(hole.partner!=null?name(hole.partner).slice(0,5):''), lone:'Lone', blind:'Blind'}[hole.choice]||'';
+    tr.append(el('td',null,String(h)), el('td',null,name(wolfFor(game,h)).slice(0,5)+' '+call));
+    game.players.forEach((_,i)=>tr.append(el('td',null,(hole.scores[i]||'–')+(r.points[i]?` (+${r.points[i]})`:''))));
+    t.append(tr);
+  }
+  return [out, t, done];
+}
+
+// ---------- Vegas ----------
+function renderVegas(game){
+  document.getElementById('title').textContent = '🎲 Vegas';
+  const res = run(game), nets = settle(game), name = i => game.players[i];
+  const pair = t => name(t[0])+' & '+name(t[1]);
+  let done = 0; for(let h=1;h<=18;h++) if(res.holes[h]) done=h;
+  const out = [standings(game, res.totals, nets, true)];
+  const next = done<18 ? done+1 : 0;
+  if(next){
+    const c = el('div','card'), n = el('div','now');
+    n.append(el('small',null,'Now: hole '+next), document.createTextNode(teamsFor(game,next).map(pair).join('  vs.  ')));
+    c.append(n); out.push(c);
+  }
+  if(done){
+    const r = res.holes[done];
+    let t;
+    if(r.nums[0]===r.nums[1]) t = r.nums.join(' v ')+': push';
+    else { const w = r.nums[0]<r.nums[1]?0:1, diff=Math.abs(r.points[0]);
+      t = `${r.nums.join(' v ')}: ${pair(r.teams[w])} win ${diff}`+(r.mult>1?` (×${r.mult})`:'')+(r.flipped.some(Boolean)?' · flipped!':''); }
+    out.push(el('div','result','Hole '+done+': '+t));
+  }
+  const t = el('table','sheet'), head = el('tr');
+  head.append(el('th',null,'Hole'), el('th',null,'Numbers'));
+  game.players.forEach(p=>head.append(el('th',null,p.slice(0,6))));
+  t.append(head);
+  for(let h=1;h<=18;h++){
+    const r = res.holes[h]; if(!r) continue;
+    const tr = el('tr'); tr.append(el('td',null,String(h)), el('td',null,r.nums.join(' v ')));
+    r.points.forEach((p,i)=>tr.append(el('td',p>0?'pos':p<0?'neg':'',game.holes[h].scores[i]+` (${p>0?'+':''}${p})`)));
+    t.append(tr);
+  }
+  return [out, t, done];
+}
+
+function render(game){
+  const [top, table, done] = kind==='wolf' ? renderWolf(game) : renderVegas(game);
+  document.title = document.getElementById('title').textContent + ': ' + game.players.join(', ');
+  main.innerHTML='';
+  if(mine){ const b = el('a','backbtn','← Back to scoring'); b.href = '/'+kind; main.append(b,
+    el('div','muted','This is what people with your link see. Only you see this button.')); }
+  main.append(...top);
+  if(done){ const c = el('div','card'); c.append(table); main.append(el('h2',null,'Scorecard'), c); }
+  else main.append(el('div','muted','No holes in yet. Scores show up here as they\'re entered.'));
+  const u = el('div','muted'); u.id='upd';
+  main.append(el('div','muted','Watching '+game.players.join(', ')+'. View only.'), u);
+}
+
+poll();
+</script>
+</body>
+</html>

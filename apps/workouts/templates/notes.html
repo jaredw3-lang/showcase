@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Notes · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Notes</h1>
+<div class="grid2">
+  {% for p in pages %}<a class="tile" href="{{ url_for('page', slug=p.slug) }}"><b>{{ p.title }}</b></a>{% endfor %}
+  <a class="tile" href="{{ url_for('import_doc') }}"><b>+ Import a doc</b><span>artifact / Project .md</span></a>
+  <a class="tile" href="{{ url_for('changes') }}"><b>Program changes</b>{% if pending.total %}<span>{{ pending.total }} to review</span>{% endif %}</a>
+</div>
+
+<h2 class="sec" id="learnings">Learnings</h2>
+<p class="muted small">Hard-won stuff worth never relearning. Tell the coach “log a learning: …” or add one here.</p>
+{% for l in learnings %}
+<details class="card learn">
+  <summary>
+    <div class="date">{{ l.learned_on }}</div>
+    <h3>{{ l.title }}</h3>
+    <ul>{% for line in l.body.splitlines() if line.strip() %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% if l.tie %}<p class="muted small"><i>{{ l.tie }}</i></p>{% endif %}
+  </summary>
+  <form method="post" action="{{ url_for('learning_action', learning_id=l.id, action='edit') }}" class="edit">
+    <input type="hidden" name="next" value="{{ url_for('notes') }}#learnings">
+    <label>Title <input name="title" value="{{ l.title }}"></label>
+    <label>Bullets (one per line) <textarea name="body" rows="4">{{ l.body }}</textarea></label>
+    <label>How it's wired in <input name="tie" value="{{ l.tie }}"></label>
+    <button class="btn sm">Save</button>
+  </form>
+  <form method="post" action="{{ url_for('learning_action', learning_id=l.id, action='dismiss') }}" data-confirm="Remove this learning?"><input type="hidden" name="next" value="{{ url_for('notes') }}#learnings"><button class="btn ghost sm">Remove</button></form>
+</details>
+{% endfor %}
+<details class="card">
+  <summary><b>+ Add a learning</b></summary>
+  <form method="post" action="{{ url_for('learning_add') }}" class="edit">
+    <label>Title <input name="title" required></label>
+    <label>Bullets (one per line) <textarea name="body" rows="4"></textarea></label>
+    <label>How it's wired in <input name="tie"></label>
+    <button class="btn sm primary">Add</button>
+  </form>
+</details>
+{% endblock %}

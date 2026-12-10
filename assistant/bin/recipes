@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""The Recipe Book app (~/code/recipe-book, ../apps/recipe-book) for meal
+planning, from any Claude session or the Telegram bot.
+
+Reading opens the live SQLite file read-only. Changes go through the app's own
+agent.py (same code the web pages use), and each prints a JSON result:
+
+  recipes want 24 on|off            star / unstar "want to make"
+  recipes add  < recipe.json        {"title", "ingredients":[...], "steps":[...],
+                                     "meal_type", "occasion", "total_time",
+                                     "servings", "tags", "notes", "source_url"...}
+  recipes edit 24 < fields.json     change only the fields given
+  recipes fork 33 "New title"       make a variation (keeps the original)
+  recipes tweak 24 "olive oil instead of butter"   change the recipe in place
+  recipes cooked 24 --rating 4 --verdict "make again" [--date 2026-12-05]
+  recipes shopping 24 96 --extra "oat milk" --name "Week of Dec 7"
+                                    saves a shopping list in the app
+  (cooked also logs that night's dinner for main/soup/pasta/salad/handheld/side
+   recipes; --no-dinner when it was cooked for another day)
+
+Dinner log (per person; the app's Dinners page shows it by week):
+  recipes dinner add --recipe 176 [--date 2026-12-07] [--portion 1.5] [--leftovers]
+  recipes dinner add --text "burritos from Gordo" [--out] [--date ...]
+                                    (not a recipe: sat fat/calories estimated)
+  recipes dinner add --none [--text "at the Smiths'"]   no dinner at home that
+                                    night (answers the check, not in the tally)
+  recipes dinner list [--days 7 | --start 2026-12-01 --end 2026-12-07]
+  recipes dinner check [--days 3]   days since the log began with no dinner,
+                                    each with a leftovers guess
+  recipes dinner remove 12          fix a wrong entry (ids from dinner list)
+There is no delete; that stays a tap in the app.
+
+  recipes list                      every recipe, one line each
+  recipes list salmon beans         only ones whose title/tags/ingredients match ALL words
+  recipes list --type main --max-min 40 --veggie
+  recipes list --want               the "want to make" pile
+  recipes show 24 96                full recipe(s): ingredients, steps, notes,
+                                    your saved tweaks, and every past cook's rating
+  recipes history [--days 90]       what was cooked lately, with ratings/verdicts
+
+The "watch" column flags ingredients high in saturated fat (butter, cream,
+cheese, red/processed meat, coconut milk...): a quick screen for a
+lower-cholesterol diet (goals live in ~/ai-memory/household/meals.md), not a verdict.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+import os
+APP_DIR = os.path.expanduser("~/code/recipe-book")
+DB = os.path.join(APP_DIR, "data", "recipes.db")
+WRITE_CMDS = {"want", "add", "edit", "fork", "tweak", "cooked", "shopping", "dinner"}
+
+def fetch():
+    import sqlite3
+    if not os.path.exists(DB):
+        sys.exit(f"No recipe database at {DB}")
+    # Only SELECTs run here. Not mode=ro: a WAL database can't be opened
+    # read-only while the app isn't running (no -shm file to attach to).
+    c = sqlite3.connect(DB, timeout=30)
+    c.row_factory = sqlite3.Row
+    # Saturated fat per serving (grams), added to the app 2026-12-06. Guarded so
+    # this still works against a database the app hasn't migrated yet.
+    cols = {r[1] for r in c.execute("PRAGMA table_info(recipes)")}
+    sf = ("round(satfat_total / satfat_servings, 1) as satfat,"
+          "satfat_source," if "satfat_total" in cols else "null as satfat, null as satfat_source,")
+    return {"recipes": [dict(r) for r in c.execute(
+    "select id,title,servings,total_time,time_minutes,source_name,source_url,ingredients,"
+    "steps,tags,notes,want_to_make,meal_type,occasion,calories_per_serving,veggie_meal,"
+    + sf + "parent_recipe_id from recipes order by id")],
+  "cooks": [dict(r) for r in c.execute(
+    "select id,recipe_id,cooked_at,finished,rating,verdict,notes from cooks "
+    "where abandoned_at is null order by cooked_at")],
+  "adjustments": [dict(r) for r in c.execute(
+    "select recipe_id,kind,text from adjustments where status='confirmed'")]}
+
+# Saturated-fat heavy, the main diet lever on LDL. Word-boundary matched.
+WATCH = ["butter", "ghee", "heavy cream", "cream", "creme fraiche", "crème fraîche",
+         "sour cream", "cream cheese", "mascarpone", "cheese", "parmesan", "parmigiano",
+         "pecorino", "feta", "mozzarella", "cheddar", "gruyere", "gruyère", "ricotta",
+         "burrata", "halloumi", "whole milk", "coconut milk", "coconut cream",
+         "coconut oil", "bacon", "pancetta", "prosciutto", "sausage", "chorizo",
+         "salami", "beef", "steak", "lamb", "pork", "ground beef", "chicken thigh",
+         "lard", "egg yolk", "short rib"]
+NOT_WATCH = ["peanut butter", "almond butter", "nut butter", "cashew cream",
+             "vegan butter", "cocoa butter", "butter beans", "butternut", "buttermilk"]
+
+
+def ings(r):
+    try:
+        return json.loads(r["ingredients"] or "[]")
+    except ValueError:
+        return []
+
+
+def watch(r):
+    text = " ".join(ings(r)).lower()
+    for nw in NOT_WATCH:
+        text = text.replace(nw, " ")
+    hits = []
+    for w in WATCH:
+        if re.search(r"\b" + re.escape(w) + r"s?\b", text) and not any(w in h for h in hits):
+            hits = [h for h in hits if h not in w] + [w]
+    return hits
+
+
+def cook_stats(cooks):
+    s = {}
+    for c in cooks:
+        if not c["finished"]:
+            continue
+        d = s.setdefault(c["recipe_id"], {"n": 0, "ratings": [], "last": ""})
+        d["n"] += 1
+        d["last"] = c["cooked_at"][:10]
+        if c["rating"]:
+            d["ratings"].append(c["rating"])
+    return s
+
+
+def cmd_list(data, a):
+    stats = cook_stats(data["cooks"])
+    words = [w.lower() for w in a.words]
+    rows = 0
+    for r in data["recipes"]:
+        hay = " ".join([r["title"], r["tags"] or "", r["meal_type"] or "",
+                        r["source_name"] or "", " ".join(ings(r))]).lower()
+        if any(w not in hay for w in words):
+            continue
+        if a.type and (r["meal_type"] or "") != a.type:
+            continue
+        if a.veggie and not r["veggie_meal"]:
+            continue
+        if a.want and not r["want_to_make"]:
+            continue
+        if a.max_min and not (r["time_minutes"] and r["time_minutes"] <= a.max_min):
+            continue
+        st = stats.get(r["id"])
+        bits = [r["meal_type"] or "?"]
+        if r["time_minutes"]:
+            bits.append(f"{r['time_minutes']}m")
+        if r["calories_per_serving"]:
+            bits.append(f"{r['calories_per_serving']}cal")
+        if r["satfat"] is not None:
+            bits.append(f"{'~' if r['satfat_source'] == 'estimated' else ''}{r['satfat']:g}g satfat")
+        if r["veggie_meal"]:
+            bits.append("veg")
+        if r["want_to_make"]:
+            bits.append("WANT")
+        if st:
+            rt = f" avg {sum(st['ratings'])/len(st['ratings']):.1f}/5" if st["ratings"] else ""
+            bits.append(f"cooked {st['n']}x, last {st['last']}{rt}")
+        w = watch(r)
+        if w:
+            bits.append("watch: " + ", ".join(w))
+        print(f"#{r['id']} {r['title']} | " + " | ".join(bits))
+        rows += 1
+    print(f"({rows} of {len(data['recipes'])} recipes)")
+
+
+def cmd_show(data, a):
+    byid = {r["id"]: r for r in data["recipes"]}
+    for i in a.ids:
+        r = byid.get(i)
+        if not r:
+            print(f"#{i}: no such recipe\n")
+            continue
+        print(f"#{r['id']} {r['title']}")
+        meta = [f"{k}: {r[k]}" for k in ("meal_type", "occasion", "servings", "total_time",
+                                          "calories_per_serving", "source_name", "source_url", "tags")
+                if r[k]]
+        print("  " + "\n  ".join(meta))
+        if r["satfat"] is not None:
+            print(f"  saturated fat per serving: {r['satfat']:g}g ({r['satfat_source']}; "
+                  f"{round(100 * r['satfat'] / 13)}% of a 13g/day LDL-lowering target)")
+        w = watch(r)
+        if w:
+            print("  watch (sat. fat): " + ", ".join(w))
+        print("Ingredients:")
+        for x in ings(r):
+            print("  - " + x)
+        try:
+            steps = json.loads(r["steps"] or "[]")
+        except ValueError:
+            steps = [r["steps"]]
+        if steps:
+            print("Steps:")
+            for n, s in enumerate(steps, 1):
+                print(f"  {n}. {s}")
+        if r["notes"]:
+            print("Notes: " + r["notes"])
+        adj = [x for x in data["adjustments"] if x["recipe_id"] == i]
+        if adj:
+            print("Saved tweaks:")
+            for x in adj:
+                print(f"  - ({x['kind']}) {x['text']}")
+        cooks = [c for c in data["cooks"] if c["recipe_id"] == i and c["finished"]]
+        if cooks:
+            print("Past cooks:")
+            for c in cooks:
+                line = f"  - {c['cooked_at'][:10]}"
+                if c["rating"]:
+                    line += f" {c['rating']}/5"
+                for k in ("verdict", "notes"):
+                    if c[k]:
+                        line += f" | {c[k]}"
+                print(line)
+        print()
+
+
+def cmd_history(data, a):
+    import datetime as dt
+    since = (dt.date.today() - dt.timedelta(days=a.days)).isoformat()
+    byid = {r["id"]: r for r in data["recipes"]}
+    for c in data["cooks"]:
+        if not c["finished"] or c["cooked_at"][:10] < since:
+            continue
+        r = byid.get(c["recipe_id"], {"title": "?"})
+        line = f"{c['cooked_at'][:10]} #{c['recipe_id']} {r['title']}"
+        if c["rating"]:
+            line += f" {c['rating']}/5"
+        if c["verdict"]:
+            line += f" | {c['verdict']}"
+        print(line)
+
+
+def write(argv):
+    """Hand the command to the app's agent.py (same code the web pages use)."""
+    p = subprocess.run([os.path.join(APP_DIR, ".venv", "bin", "python"), "agent.py"] + argv,
+                       cwd=APP_DIR, capture_output=True, text=True, timeout=300)
+    print(p.stdout.strip() or p.stderr.strip())
+    sys.exit(p.returncode)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] in WRITE_CMDS:
+        write(sys.argv[1:])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    l = sub.add_parser("list")
+    l.add_argument("words", nargs="*")
+    l.add_argument("--type", help="main, salad, soup, pasta, handheld, side, breakfast, component, drink")
+    l.add_argument("--veggie", action="store_true")
+    l.add_argument("--want", action="store_true")
+    l.add_argument("--max-min", type=int)
+    s = sub.add_parser("show")
+    s.add_argument("ids", nargs="+", type=int)
+    h = sub.add_parser("history")
+    h.add_argument("--days", type=int, default=90)
+    a = ap.parse_args()
+    data = fetch()
+    {"list": cmd_list, "show": cmd_show, "history": cmd_history}[a.cmd](data, a)
+
+
+if __name__ == "__main__":
+    main()

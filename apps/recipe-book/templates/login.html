@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }}{% endblock %}
+
+{% block content %}
+
+<div class="login">
+  <div class="mark">🍳</div>
+  <h1>{{ app_name }}</h1>
+  <p class="source">Everything you've cooked, and what you learned making it.</p>
+
+  <form method="post" action="{{ url_for('login', next=next) }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    {# username field, hidden and inert: password managers refuse to offer to
+       save a credential without one, and saving it is the entire point. #}
+    <input type="text" name="username" value="" autocomplete="username"
+           style="display:none" readonly tabindex="-1" aria-hidden="true">
+    <input type="password" name="password" placeholder="Password" required autofocus
+           autocomplete="current-password" autocapitalize="off" autocorrect="off">
+    {% if error %}<p class="err">{{ error }}</p>{% endif %}
+    <button class="btn btn-primary" type="submit">Open the book</button>
+  </form>
+
+  <p class="hint">Stays signed in for a year on this device.</p>
+</div>
+
+{% endblock %}

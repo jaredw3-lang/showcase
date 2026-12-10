@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- An app's web server, kept running. Replace example, the folder and the port. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.example.web</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/YOU/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>/Users/YOU/code/example</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/YOU/code/example/.venv/bin/python</string>
+		<string>-m</string><string>waitress</string>
+		<string>--listen=127.0.0.1:5011</string><string>app:app</string>
+	</array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>StandardOutPath</key>
+	<string>/Users/YOU/Library/Logs/example/out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOU/Library/Logs/example/err.log</string>
+</dict>
+</plist>

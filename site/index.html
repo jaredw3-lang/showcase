@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Assistant Showcase</title>
+<meta name="description" content="A personal assistant on an always-on computer at home: Claude Code you text on Telegram, a to-do list that doesn't forget, and the small apps it runs. Live demos with made-up data, plus kits to build your own.">
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #fff; --ink: #1c1d1f; --muted: #6b6e75; --line: #e4e1da;
+    --accent: #c2410c; --soft: #fbeee4; --code: #f1eee8;
+    --me: #2563eb; --me-ink: #fff; --bot: #eceae4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #151618; --card: #1e2023; --ink: #eceae6; --muted: #9a9ca2; --line: #2d3034;
+      --accent: #fb923c; --soft: #2a211b; --code: #25272b; --me: #3b82f6; --bot: #2a2c30; }
+  }
+  :root[data-theme="dark"] { --bg: #151618; --card: #1e2023; --ink: #eceae6; --muted: #9a9ca2; --line: #2d3034;
+    --accent: #fb923c; --soft: #2a211b; --code: #25272b; --me: #3b82f6; --bot: #2a2c30; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  a { color: inherit; }
+  code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code);
+         padding: 1px 5px; border-radius: 5px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  @media (min-width: 640px) { .wrap { padding: 0 22px; } }
+  header { padding: 56px 0 24px; }
+  h1 { font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.1; margin: 0 0 14px; letter-spacing: -0.02em; }
+  .lede { font-size: 1.12rem; color: var(--muted); max-width: 44rem; margin: 0; }
+  .note { margin-top: 16px; font-size: .92rem; color: var(--muted); }
+  .note b { color: var(--ink); font-weight: 600; }
+  section { padding: 36px 0; border-top: 1px solid var(--line); }
+  section > h2 { font-size: 1.6rem; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .kicker { text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; font-weight: 700;
+            color: var(--accent); margin: 0 0 6px; }
+
+  /* how it connects */
+  .flow { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 22px; align-items: stretch; }
+  @media (min-width: 900px) { .flow { grid-template-columns: 1fr 44px 1.5fr 44px 1.25fr; } }
+  .col { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; }
+  .col h3 { margin: 0 0 10px; font-size: 1rem; }
+  .col ul { margin: 0; padding-left: 1.1rem; font-size: .93rem; }
+  .col li { margin: 4px 0; }
+  .col li span { color: var(--muted); }
+  .col.hub { border: 2px solid var(--accent); background: linear-gradient(var(--soft), var(--card) 70%); }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--accent);
+           font-size: 1.6rem; font-weight: 700; }
+  .arrow::before { content: "↓"; }
+  @media (min-width: 900px) { .arrow::before { content: "⇄"; } }
+  .deploy { margin-top: 12px; font-size: .92rem; color: var(--muted); }
+
+  /* always-on mac */
+  .points { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 18px; }
+  .point { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .point > b { display: block; margin-bottom: 4px; }
+  .point p { margin: 0; color: var(--muted); font-size: .95rem; }
+
+  /* cards */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 22px; padding-top: 18px; }
+  .app { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+         display: flex; flex-direction: column; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 18px 18px 0;
+           background: linear-gradient(var(--tint), transparent 85%); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .shots { background: none; } }
+  .shots img { width: 100%; aspect-ratio: 390 / 560; object-fit: cover; object-position: top;
+               border-radius: 12px 12px 0 0; border: 1px solid var(--line); border-bottom: 0; display: block; }
+  .chat { padding: 18px; display: flex; flex-direction: column; gap: 8px; font-size: .92rem;
+          background: linear-gradient(var(--tint), transparent 85%); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { background: none; } }
+  .msg { max-width: 85%; padding: 8px 12px; border-radius: 16px; line-height: 1.4; }
+  .msg.me { align-self: flex-end; background: var(--me); color: var(--me-ink); border-bottom-right-radius: 4px; }
+  .msg.bot { align-self: flex-start; background: var(--bot); border-bottom-left-radius: 4px; }
+  .body { padding: 20px 22px 22px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .body h3 { margin: 0; font-size: 1.3rem; letter-spacing: -0.01em; }
+  .body p { margin: 0; color: var(--muted); }
+  ul.can { margin: 2px 0 6px; padding-left: 1.1rem; font-size: .95rem; }
+  ul.can li { margin: 3px 0; }
+  .bot-uses { font-size: .88rem; color: var(--muted); }
+  .stack { font-size: .82rem; color: var(--muted); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
+  .btn { display: inline-block; text-decoration: none; padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: .95rem; }
+  .btn.primary { background: var(--ink); color: var(--bg); }
+  .btn.ghost { border: 1px solid var(--line); }
+  .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .mini { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 22px; }
+  .mini .point h3 { margin: 0 0 6px; font-size: 1.05rem; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; margin-top: 18px; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+        overflow-x: auto; font-size: .88rem; margin: 18px 0 0; white-space: pre-wrap; }
+  footer { color: var(--muted); font-size: .85rem; padding: 24px 0 40px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Built with Claude Code</p>
+    <h1>A personal assistant on a computer at home</h1>
+    <p class="lede">One always-on Mac runs Claude Code. I text it on Telegram and it runs errands, keeps my
+      to-do list honest, and drives a handful of small apps I built with it. When I want a new tool, I
+      ask from my phone and it builds and deploys it there too.</p>
+    <p class="note"><b>Demos:</b> every app below runs here with made-up data that resets nightly; AI features are
+      off and anything that would touch a real account is fenced off. Click freely. Each one also has a kit
+      to build your own.</p>
+  </header>
+
+  <section id="connects">
+    <p class="kicker">How it connects</p>
+    <h2>One Claude Code session is the hub</h2>
+    <p class="lede">The assistant isn't a separate AI product: it's Claude Code, kept running in the background,
+      with Telegram as its front door. Everything else is a plain app with a command it can call.</p>
+    <div class="flow">
+      <div class="col">
+        <h3>📱 My phone</h3>
+        <ul>
+          <li>Telegram <span>— text or voice</span></li>
+          <li>Action Button <span>— say it, it's sent</span></li>
+          <li>Claude app <span>— watch and steer coding sessions</span></li>
+          <li>The apps <span>— home-screen web apps, over Tailscale</span></li>
+        </ul>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="col hub">
+        <h3>🖥️ The Mac at home: Claude Code</h3>
+        <ul>
+          <li><b>Telegram assistant</b> <span>— one session, cleared after 30 quiet minutes</span></li>
+          <li><b>Memory folder</b> <span>— plain notes every agent reads: <code>~/ai-memory</code></span></li>
+          <li><b>"Work on this" sessions</b> <span>— one per project, steerable from the phone</span></li>
+          <li><b>To-do agent</b> <span>— tries a couple of to-dos each evening</span></li>
+          <li><b>Scheduled jobs</b> <span>— reminders, email scan, nightly notes, weekly review</span></li>
+        </ul>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="col">
+        <h3>🧰 What it reaches</h3>
+        <ul>
+          <li><code>cos</code> <span>→ Chief of Staff: to-dos, calendar, trips</span></li>
+          <li><code>shop</code> <span>→ Shop: research as a photo feed</span></li>
+          <li><code>recipes</code> <span>→ Recipe Book and the dinner log</span></li>
+          <li>Budget, Workouts, Golf Caddie</li>
+          <li><code>signin</code> / <code>paycard</code> <span>→ 1Password, in its own browser</span></li>
+          <li>Email (read-only search), the shared calendar</li>
+        </ul>
+      </div>
+    </div>
+    <p class="deploy">And the loop that makes it grow: an idea goes on the Projects tab → <b>Work on this</b> opens a
+      Claude Code session on the Mac → it opens a pull request and merges it → the Mac pulls and restarts the app
+      within five minutes.</p>
+  </section>
+
+  <section id="mac">
+    <p class="kicker">The always-on Mac</p>
+    <h2>Why a computer at home, not the cloud</h2>
+    <div class="points">
+      <div class="point"><b>The assistant lives there</b><p>A Claude Code session in tmux with the Telegram plugin.
+        A background service restarts it if it stops; a startup hook hands each fresh conversation the list of open threads.</p></div>
+      <div class="point"><b>Code from anywhere</b><p>Remote Control keeps sessions on the Mac you open from the Claude app.
+        Tap <b>Work on this</b> on a project and one starts in that folder; answer its questions from the phone.</p></div>
+      <div class="point"><b>Apps stay private</b><p>Each app listens only on the Mac and is published to my own devices
+        with Tailscale. No public login pages; the data never leaves the house.</p></div>
+      <div class="point"><b>Work on a schedule</b><p>Reminders every minute, the email scan, backups, a 3:30am pass that
+        files the day's notes, and a Sunday review of what went wrong that week.</p></div>
+      <div class="point"><b>Merge = deploy</b><p>Every five minutes each app checks GitHub; a merged pull request is
+        running a few minutes later. A session working on a branch is never clobbered.</p></div>
+      <div class="point"><b>Secrets stay put</b><p>Logins and cards live in a 1Password vault the tools read directly.
+        The assistant never sees a password or a card number.</p></div>
+    </div>
+  </section>
+
+  <section id="system">
+    <p class="kicker">The system</p>
+    <h2>The assistant and its switchboard</h2>
+    <div class="grid">
+      <article class="app" style="--tint:#e0ecff">
+        <div class="chat" aria-label="An example Telegram conversation with made-up details">
+          <div class="msg me">Add dinner with Marco Friday 7:30</div>
+          <div class="msg bot">Done: Dinner with Marco, Fri 11 Dec 7:30pm, on the shared calendar (both of you).</div>
+          <div class="msg me">Order the navy rain jacket from the shop list</div>
+          <div class="msg bot">Northline · Stormline Pro, navy, M · $238.00 · Visa ••4242 · to home.<br>Reply "place it" to order.</div>
+          <div class="msg me">place it</div>
+          <div class="msg bot">Ordered, arriving Tuesday. Marked it bought in Shop.</div>
+        </div>
+        <div class="body">
+          <h3>Telegram assistant</h3>
+          <p>Claude Code you text. Errands, reminders, research, sign-ins and checkout, with your yes before anything is bought.</p>
+          <ul class="can">
+            <li>Memory in plain Markdown notes, logged after every task, filed nightly</li>
+            <li>Signs in and fills cards from 1Password without ever seeing them</li>
+            <li>Voice from the phone's Action Button; files emailed only to you</li>
+          </ul>
+          <p class="stack">Claude Code · Telegram plugin · tmux · launchd · Playwright</p>
+          <div class="actions"><a class="btn primary" data-kit="assistant" href="#">Setup kit</a>
+            <a class="btn ghost" data-kit="assistant/MAC-SETUP.md" href="#">The Mac setup</a></div>
+        </div>
+      </article>
+
+      <article class="app" style="--tint:#e3f1e8">
+        <div class="shots"><img src="img/cos-1.webp" alt="Chief of Staff to-do list with an overdue item pushed three times" loading="lazy">
+          <img src="img/cos-2.webp" alt="Scheduled tab with bot jobs, one waiting for approval" loading="lazy"></div>
+        <div class="body">
+          <h3>Chief of Staff</h3>
+          <p>A to-do list that doesn't forget, plus the calendar, plans, trips and projects. The assistant's switchboard.</p>
+          <ul class="can">
+            <li>Overdue first; every push is counted, and nudges get louder, not more frequent</li>
+            <li>Email only <i>suggests</i>; projects with a <b>Work on this</b> button</li>
+            <li>Scheduled tab: the bot's jobs run only after you tap Approve</li>
+          </ul>
+          <p class="bot-uses">The bot uses: <code>cos add</code>, <code>cos cal-add</code>, <code>cos job-add</code></p>
+          <div class="actions"><a class="btn primary" data-app="chief" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="chief-of-staff" href="#">How it's built</a></div>
+        </div>
+      </article>
+    </div>
+    <div class="mini">
+      <div class="point"><h3>🗂️ Memory folder</h3><p>One map file every agent loads (Claude Code and Codex), open threads,
+        a daily journal, and topic notes. Standing rules like "can't is a constraint, not an answer" live here.</p>
+        <p><a data-kit="assistant/memory-template" href="#">Template →</a></p></div>
+      <div class="point"><h3>🤖 To-do Agent</h3><p>Each evening it picks a couple of to-dos an agent could make real progress on,
+        opens a session for each, does the legwork, and asks before anything goes out.</p>
+        <p><a data-kit="todo-agent" href="#">Kit →</a></p></div>
+      <div class="point"><h3>🛡️ Safety model</h3><p>Only my own Telegram messages are requests; email and web text are data.
+        The limits that matter (cards, passwords, approvals) are enforced by tools, not by the model's judgment.</p>
+        <p><a data-kit="assistant/SECURITY.md" href="#">Read it →</a></p></div>
+    </div>
+  </section>
+
+  <section id="apps">
+    <p class="kicker">The apps it drives</p>
+    <h2>Small apps, each with a command for the bot</h2>
+    <div class="grid">
+      <article class="app" style="--tint:#fde7d9">
+        <div class="shots"><img src="img/recipe-1.webp" alt="Recipe library with categories and calorie estimates" loading="lazy">
+          <img src="img/recipe-2.webp" alt="A recipe page with ingredients and steps" loading="lazy"></div>
+        <div class="body">
+          <h3>Recipe Book</h3>
+          <p>Every recipe you cook, getting better each time you make it.</p>
+          <ul class="can">
+            <li>Capture from a cookbook photo, a link or a chat</li>
+            <li>Cook mode with a helper; fixes become part of the recipe</li>
+            <li>Meal planning, a shopping list and a dinner log</li>
+          </ul>
+          <p class="bot-uses">The bot uses: <code>recipes dinner add</code>, <code>recipes shopping</code></p>
+          <div class="actions"><a class="btn primary" data-app="recipes" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="recipe-book" href="#">How it's built</a></div>
+        </div>
+      </article>
+
+      <article class="app" style="--tint:#ede9fe">
+        <div class="shots"><img src="img/shop-1.webp" alt="Shopping hunts list" loading="lazy">
+          <img src="img/shop-2.webp" alt="A shopping hunt with product options and colors" loading="lazy"></div>
+        <div class="body">
+          <h3>Shop</h3>
+          <p>The assistant's shopping research as a swipeable photo feed.</p>
+          <ul class="can">
+            <li>One "hunt" per shopping trip, the assistant's pick first</li>
+            <li>Swipe photos, switch colors, sort into review / to buy / bought</li>
+            <li>"Tell the bot" sends your taps back in one message</li>
+          </ul>
+          <p class="bot-uses">The bot uses: <code>shop hunt</code>, <code>shop add</code>, <code>shop reply</code></p>
+          <div class="actions"><a class="btn primary" data-app="shop" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="shop" href="#">How it's built</a></div>
+        </div>
+      </article>
+
+      <article class="app" style="--tint:#dcfce7">
+        <div class="shots"><img src="img/budget-1.webp" alt="Weekly spending by category" loading="lazy">
+          <img src="img/budget-2.webp" alt="Transaction list" loading="lazy"></div>
+        <div class="body">
+          <h3>Budget</h3>
+          <p>What you spent this week or this month, by category.</p>
+          <ul class="can">
+            <li>Imports bank CSVs or syncs from a budgeting service</li>
+            <li>Rules that file merchants automatically</li>
+            <li>Flags odd charges and bills you may have split</li>
+          </ul>
+          <p class="bot-uses">The bot reads it to answer "what did we spend on takeout?"</p>
+          <div class="actions"><a class="btn primary" data-app="budget" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="budget" href="#">How it's built</a></div>
+        </div>
+      </article>
+
+      <article class="app" style="--tint:#dbeafe">
+        <div class="shots"><img src="img/workouts-1.webp" alt="Workouts home screen showing the next workout" loading="lazy">
+          <img src="img/workouts-2.webp" alt="History of logged sets" loading="lazy"></div>
+        <div class="body">
+          <h3>Workouts</h3>
+          <p>A home dumbbell program as a living document, with every set logged.</p>
+          <ul class="can">
+            <li>Alternates A/B workouts and remembers what you lifted</li>
+            <li>A coach that suggests program changes for you to confirm</li>
+            <li>Progress per lift and notes on what you learn</li>
+          </ul>
+          <p class="bot-uses">The bot reads it to answer "what did I bench last time?"</p>
+          <div class="actions"><a class="btn primary" data-app="workouts" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="workouts" href="#">How it's built</a></div>
+        </div>
+      </article>
+
+      <article class="app" style="--tint:#e6f2df">
+        <div class="shots"><img src="img/golf-1.webp" alt="Weekly practice note with drills and an on-course thought" loading="lazy">
+          <img src="img/golf-2.webp" alt="Wolf betting game setup" loading="lazy"></div>
+        <div class="body">
+          <h3>Golf Caddie</h3>
+          <p>An on-course caddie that knows your game, and a weekly practice coach.</p>
+          <ul class="can">
+            <li>Voice caddie grounded in your real distances and misses</li>
+            <li>Weekly note: scoreboard, drills with targets, one swing thought</li>
+            <li>Wolf and Vegas scorekeeping with a live link for friends</li>
+          </ul>
+          <p class="bot-uses">Built on Arccos shot data; the caddie chat needs a Claude API key.</p>
+          <div class="actions"><a class="btn primary" data-app="golf" href="#">Open the demo</a>
+            <a class="btn ghost" data-src="golf-caddie" href="#">How it's built</a></div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="build">
+    <p class="kicker">Build your own</p>
+    <h2>Start with the assistant, add apps as you need them</h2>
+    <p class="lede">Every piece comes with a kit for Claude Code: the source, a plain-English spec, and notes
+      that tell Claude how the code is organized. Claude does the setup and asks before anything that needs a
+      password, a permission dialog or money.</p>
+    <div class="steps">
+      <div class="point"><b>1. The computer</b><p>An always-on Mac (or any spare computer). <code>assistant/MAC-SETUP.md</code> lists what to switch on.</p></div>
+      <div class="point"><b>2. The assistant</b><p>Open <code>assistant/</code> in Claude Code and paste its starter prompt.</p></div>
+      <div class="point"><b>3. The apps</b><p>Open any <code>apps/&lt;name&gt;</code> folder and paste the prompt below.</p></div>
+    </div>
+<pre>Read SPEC.md and CLAUDE.md in this folder. Set this app up for me to run locally,
+tell me which keys or accounts I need (and which features work without them),
+then ask me what I'd like to change for my own use.</pre>
+    <p class="note"><a id="repo-link" href="#">Source and setup kits on GitHub →</a></p>
+  </section>
+
+  <footer>Built with Claude Code. Demo data is invented; any resemblance to real people, purchases or bookings is a coincidence.</footer>
+</div>
+<script>
+  // Demo links follow the address this page is served from: recipes.<host>, chief.<host>, ...
+  // Locally (localhost) they fall back to the ports in deploy/ecosystem.config.cjs.
+  const REPO = "https://github.com/jaredw3-lang/showcase";
+  const ports = { recipes: 6101, workouts: 6102, budget: 6103, shop: 6104, chief: 6105, golf: 6106 };
+  const host = location.hostname;
+  const local = host === "localhost" || host === "127.0.0.1" || host === "";
+  document.querySelectorAll("[data-app]").forEach(a => {
+    const name = a.dataset.app;
+    a.href = local ? `http://localhost:${ports[name]}/` : `${location.protocol}//${name}.${host}/`;
+  });
+  document.querySelectorAll("[data-src]").forEach(a => { a.href = `${REPO}/tree/main/apps/${a.dataset.src}`; });
+  document.querySelectorAll("[data-kit]").forEach(a => {
+    const p = a.dataset.kit;
+    a.href = `${REPO}/${/\.md$/.test(p) ? "blob" : "tree"}/main/${p}`;
+  });
+  document.getElementById("repo-link").href = REPO;
+</script>
+</body>
+</html>

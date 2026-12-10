@@ -1,0 +1,499 @@
+#!/usr/bin/env node
+// Signs the bot in to a website with Alex's login from the "Chief of Staff"
+// 1Password vault. Alex approved this on 2026-10-13: he adds a site's login
+// to that vault, and the bot signs in with it.
+//
+// The password goes from 1Password straight into the page. It never reaches
+// the bot (Claude): this prints only which login it used and whether the
+// sign-in went through. Claude's browser tool refuses to type passwords, and
+// Chrome refuses to let scripts drive Alex's own profile, so this works in
+// the Bot Chrome: a separate Chrome (own profile, debugging port 9334 on
+// localhost only) that this starts if it isn't running.
+//
+//   signin https://www.example.com/login      sign in on that page (opens it if no tab has it)
+//   signin example.com                        same, using an open tab on that site
+//   signin example.com --item "Example"       pick the vault login by its title
+//   signin --list                             site names in the vault (no passwords)
+//   signin --start                            just make sure Bot Chrome is running
+//   signin <sign-up page url> --signup        new account: types the vault password into every
+//                                             visible password box (password + confirm), never submits
+//   ... --signup --submit                     same, then clicks the form's save/create button, so
+//                                             nobody reads the page while the password is in it
+//
+// Needs OP_SERVICE_ACCOUNT_TOKEN (read-only to the vault), read from
+// ~/code/chief-of-staff/.env like the rest of Chief of Staff.
+
+const { execFileSync, spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const PORT = Number(process.env.BOT_CHROME_PORT || 9334);
+const ENDPOINT = `http://127.0.0.1:${PORT}`;
+const PROFILE = process.env.BOT_CHROME_PROFILE ||
+  path.join(os.homedir(), 'Library', 'Application Support', 'assistant', 'chrome-profile');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const ENV_FILE = path.join(os.homedir(), 'code', 'chief-of-staff', '.env');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- 1Password ----------
+
+function readEnv(file = ENV_FILE) {
+  // Only the OP_ lines: the rest of that .env isn't shell-safe.
+  const env = {};
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return env; }
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*(OP_[A-Z_]+)\s*=\s*(.*?)\s*$/);
+    if (m) env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return env;
+}
+
+function op(args) {
+  const env = readEnv();
+  const token = process.env.OP_SERVICE_ACCOUNT_TOKEN || env.OP_SERVICE_ACCOUNT_TOKEN;
+  if (!token) throw new Error(`OP_SERVICE_ACCOUNT_TOKEN is not set (looked in ${ENV_FILE})`);
+  const out = execFileSync('op', [...args, '--format', 'json'], {
+    env: { ...process.env, OP_SERVICE_ACCOUNT_TOKEN: token },
+    encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return JSON.parse(out || '[]');
+}
+
+function vault() {
+  return process.env.OP_VAULT || readEnv().OP_VAULT || 'Chief of Staff';
+}
+
+function hostOf(u) {
+  if (!u) return '';
+  let s = String(u).trim().toLowerCase();
+  if (!/^[a-z]+:\/\//.test(s)) s = 'https://' + s;
+  try { return new URL(s).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+// "accounts.google.com" -> "google.com"; "bbc.co.uk" -> "bbc.co.uk".
+function siteOf(host) {
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  const two = parts.slice(-2).join('.');
+  if (/^(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/.test(two)) return parts.slice(-3).join('.');
+  return two;
+}
+
+// The vault login for a page: same site as one of the login's websites, or
+// (when the login has no website) its title contains the site's name.
+// Returns the list of candidates, best first.
+function matchItems(items, pageHost, wantTitle) {
+  const logins = items.filter((i) => (i.category || '').toUpperCase() === 'LOGIN');
+  if (wantTitle) {
+    const w = wantTitle.toLowerCase();
+    const exact = logins.filter((i) => i.title.toLowerCase() === w);
+    return exact.length ? exact : logins.filter((i) => i.title.toLowerCase().includes(w));
+  }
+  const site = siteOf(pageHost);
+  const name = site.split('.')[0];
+  const scored = [];
+  for (const i of logins) {
+    const hosts = (i.urls || []).map((u) => hostOf(u.href)).filter(Boolean);
+    let score = 0;
+    if (hosts.includes(pageHost)) score = 3;
+    else if (hosts.some((h) => siteOf(h) === site)) score = 2;
+    else if (!hosts.length && name.length > 2 &&
+             i.title.toLowerCase().replace(/[^a-z0-9]/g, '').includes(name)) score = 1;
+    if (score) scored.push([score, i]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+}
+
+// Security (2026-11-21, threat model: an outside attacker, e.g. a prompt
+// injection in an email or web page). A login is only ever typed into its own
+// website: a host saved on the 1Password item (or a title that is itself a
+// domain, like "reservecalifornia.com"). The page must be that host or a
+// subdomain of it, over https. A login with no website (e.g. "alex mac
+// password") is never typed anywhere. --item picks among allowed logins; it
+// can't send one to another site.
+function allowedHosts(item) {
+  const hosts = (item.urls || []).map((u) => hostOf(u.href)).filter(Boolean);
+  const t = (item.title || '').trim().toLowerCase();
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t)) hosts.push(hostOf(t));
+  return [...new Set(hosts)];
+}
+
+function allowedOn(item, pageHost) {
+  return !!pageHost && allowedHosts(item).some((h) => pageHost === h || pageHost.endsWith('.' + h));
+}
+
+function safePageUrl(href) {
+  try {
+    const u = new URL(href);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    return u.protocol === 'https:' || (local && u.protocol === 'http:');
+  } catch { return false; }
+}
+
+// Checks the tab's live address right before typing (sign-in pages redirect).
+async function pageGuard(tab, item) {
+  const href = await tab.eval('location.href').catch(() => '');
+  if (safePageUrl(href) && allowedOn(item, hostOf(href))) return true;
+  console.log(`Stopped: the page is now ${href || 'unknown'}, which is not the website saved with the ` +
+    `"${item.title}" login (${allowedHosts(item).join(', ') || 'none saved'}) or not https. Nothing was typed.`);
+  return false;
+}
+
+function credentials(itemId) {
+  const item = op(['item', 'get', itemId, '--vault', vault()]);
+  const fields = item.fields || [];
+  const user = (fields.find((f) => (f.purpose || '').toUpperCase() === 'USERNAME' && f.value) ||
+                fields.find((f) => /^(username|email|user)$/i.test(f.label || f.id || '') && f.value) || {}).value || '';
+  const pass = (fields.find((f) => (f.purpose || '').toUpperCase() === 'PASSWORD' && f.value) || {}).value || '';
+  const otp = fields.find((f) => (f.type || '').toUpperCase() === 'OTP');
+  return { title: item.title, user, pass, hasOtp: !!otp };
+}
+
+function totp(itemId) {
+  const env = readEnv();
+  const token = process.env.OP_SERVICE_ACCOUNT_TOKEN || env.OP_SERVICE_ACCOUNT_TOKEN;
+  return execFileSync('op', ['item', 'get', itemId, '--vault', vault(), '--otp'], {
+    env: { ...process.env, OP_SERVICE_ACCOUNT_TOKEN: token },
+    encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+// ---------- Bot Chrome ----------
+
+async function isUp() {
+  try {
+    const r = await fetch(`${ENDPOINT}/json/version`, { signal: AbortSignal.timeout(2000) });
+    return r.ok;
+  } catch { return false; }
+}
+
+async function startChrome() {
+  if (await isUp()) return false;
+  fs.mkdirSync(PROFILE, { recursive: true, mode: 0o700 });
+  const child = spawn(CHROME, [
+    `--user-data-dir=${PROFILE}`,
+    `--remote-debugging-port=${PORT}`,
+    '--remote-debugging-address=127.0.0.1',
+    '--no-first-run', '--no-default-browser-check',
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+  ], { detached: true, stdio: 'ignore' });
+  child.unref();
+  for (let i = 0; i < 30; i++) {
+    await sleep(1000);
+    if (await isUp()) return true;
+  }
+  throw new Error(`Bot Chrome did not open its debugging port ${PORT} within 30s`);
+}
+
+async function pages() {
+  const r = await fetch(`${ENDPOINT}/json/list`);
+  return (await r.json()).filter((t) => t.type === 'page');
+}
+
+async function openTab(url) {
+  const r = await fetch(`${ENDPOINT}/json/new?${encodeURI(url)}`, { method: 'PUT' });
+  return r.json();
+}
+
+class Tab {
+  constructor(wsUrl) { this.wsUrl = wsUrl; this.id = 0; this.waiting = new Map(); }
+  async open() {
+    this.ws = new WebSocket(this.wsUrl);
+    this.ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      const w = this.waiting.get(msg.id);
+      if (!w) return;
+      this.waiting.delete(msg.id);
+      msg.error ? w.reject(new Error(msg.error.message)) : w.resolve(msg.result);
+    };
+    await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = () => rej(new Error('could not attach to the tab')); });
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      setTimeout(() => { if (this.waiting.delete(id)) reject(new Error(`${method} timed out`)); }, 20000);
+    });
+  }
+  async eval(expr) {
+    const r = await this.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error('page script failed');
+    return r.result.value;
+  }
+  close() { try { this.ws.close(); } catch {} }
+}
+
+// Runs in the page. Finds the visible sign-in fields, marks them with
+// data-signin so the next step can focus them, and returns what it found.
+const FIND_FIELDS = `(() => {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  document.querySelectorAll('[data-signin]').forEach((el) => el.removeAttribute('data-signin'));
+  const inputs = [...document.querySelectorAll('input')].filter(vis);
+  const pass = inputs.find((i) => i.type === 'password');
+  const otp = inputs.find((i) => i.autocomplete === 'one-time-code' ||
+    /otp|one.?time|totp|2fa|mfa|verification|auth.?code/i.test(i.name + ' ' + i.id + ' ' + (i.getAttribute('aria-label') || '')));
+  const userish = (i) => ['email', 'text', 'tel'].includes(i.type) &&
+    (/username|email/.test(i.autocomplete) || /user|email|login|account|identifier/i.test(i.name + ' ' + i.id + ' ' + (i.placeholder || '') + ' ' + (i.getAttribute('aria-label') || '')) || i.type === 'email');
+  let user = null;
+  if (pass) {
+    const before = inputs.filter((i) => i !== pass && i.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING);
+    user = before.reverse().find(userish) || null;
+  } else {
+    user = inputs.find(userish) || null;
+  }
+  if (pass) pass.setAttribute('data-signin', 'pass');
+  if (user) user.setAttribute('data-signin', 'user');
+  if (otp && !pass) otp.setAttribute('data-signin', 'otp');
+  const field = pass || user || otp;
+  let button = null;
+  if (field) {
+    const scope = field.form || document;
+    const label = (b) => ((b.innerText || b.value || '') + ' ' + (b.getAttribute('aria-label') || '')).trim();
+    // Never the "Continue with Google/Apple", passkey or sign-up buttons.
+    const other = /\\bwith\\b|google|apple|facebook|microsoft|passkey|sso|forgot|sign ?up|create|register|show|hide/i;
+    const btns = [...scope.querySelectorAll('button, input[type=submit], [role=button]')]
+      .filter(vis).filter((b) => !other.test(label(b)));
+    button = btns.find((b) => /^(sign ?in|log ?in|next|continue|submit|verify)/i.test(label(b))) ||
+      btns.find((b) => b.type === 'submit') || null;
+    if (button) button.setAttribute('data-signin', 'button');
+  }
+  return { pass: !!pass, user: !!user, userFilled: !!(user && user.value), otp: !!(otp && !pass), button: !!button,
+           url: location.href };
+})()`;
+
+async function typeInto(tab, which, text) {
+  const ok = await tab.eval(`(() => { const el = document.querySelector('[data-signin="${which}"]');
+    if (!el) return false; el.focus(); el.select && el.select(); return true; })()`);
+  if (!ok) return false;
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  await tab.send('Input.insertText', { text });
+  return true;
+}
+
+async function submit(tab, hasButton) {
+  if (hasButton) {
+    const box = await tab.eval(`(() => { const b = document.querySelector('[data-signin="button"]');
+      if (!b) return null; b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (box) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await tab.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+      }
+      return;
+    }
+  }
+  for (const type of ['keyDown', 'keyUp']) {
+    await tab.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
+  }
+}
+
+async function waitForFields(tab, ms = 8000) {
+  const end = Date.now() + ms;
+  let f;
+  while (Date.now() < end) {
+    try {
+      f = await tab.eval(FIND_FIELDS);
+      if (f.pass || f.user || f.otp) return f;
+    } catch {}
+    await sleep(500);
+  }
+  return f || { pass: false, user: false, otp: false };
+}
+
+// Sign-up forms: the vault password (made with 1Password's generator) goes
+// into every visible, empty password box, so "confirm password" matches.
+// Claude fills the rest of the form and clicks create itself.
+// Page snapshots show what's typed in a password box, so with --submit this
+// clicks the button itself and Claude only looks once the page has moved on.
+async function fillSignup(tab, cred, andSubmit) {
+  if (!cred.pass) { console.log(`The "${cred.title}" login has no password in 1Password.`); return 4; }
+  await waitForFields(tab);
+  const n = await tab.eval(`(() => {
+    const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled && !el.readOnly; };
+    const boxes = [...document.querySelectorAll('input[type=password]')].filter(vis).filter((i) => !i.value);
+    boxes.forEach((b, i) => b.setAttribute('data-signin', 'new' + i));
+    return boxes.length; })()`);
+  if (!n) { console.log('No empty password box on this page. Open the sign-up form in Bot Chrome and run this again.'); return 5; }
+  for (let i = 0; i < n; i++) await typeInto(tab, 'new' + i, cred.pass);
+  const boxes = `${n} password box${n > 1 ? 'es' : ''}`;
+  if (andSubmit) {
+    const found = await tab.eval(`(() => {
+      const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled; };
+      const box = document.querySelector('[data-signin="new0"]');
+      const scope = (box && (box.form || box.closest('[role=dialog], dialog, main'))) || document;
+      const label = (b) => ((b.innerText || b.value || '') + ' ' + (b.getAttribute('aria-label') || '')).trim();
+      const btns = [...scope.querySelectorAll('button, input[type=submit], [role=button]')].filter(vis)
+        .filter((b) => !/show|hide|cancel|back|close|with\\b|google|apple/i.test(label(b)));
+      const b = btns.find((x) => /^(save|create|sign ?up|register|set|submit|continue|next|update|change)/i.test(label(x))) ||
+        btns.find((x) => x.type === 'submit');
+      if (!b) return false;
+      b.setAttribute('data-signin', 'button'); return true; })()`);
+    if (!found) {
+      console.log(`Typed the ${cred.title} password into ${boxes}, but found no save/create button to click. ` +
+        'Click it by a ref from a snapshot taken BEFORE this ran; do not snapshot the page now.');
+      return 5;
+    }
+    await submit(tab, true);
+    await sleep(4000);
+    const left = await tab.eval(`[...document.querySelectorAll('input[type=password]')].filter((i) => i.value && i.getBoundingClientRect().width > 0).length`);
+    const url = await tab.eval('location.href');
+    if (left) {
+      await tab.eval(`document.querySelectorAll('input[type=password]').forEach((i) => { i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})); })`);
+      console.log(`Typed the ${cred.title} password into ${boxes} and clicked submit, but the page still has a filled password box ` +
+        `(a rule or error?), so it cleared the boxes. Read the page for the error, then run this again. Page: ${url}`);
+      return 6;
+    }
+    console.log(`Typed the ${cred.title} password into ${boxes} and submitted. Page: ${url}`);
+    return 0;
+  }
+  const url = await tab.eval('location.href');
+  console.log(`Typed the ${cred.title} password into ${boxes} (not submitted). ` +
+    `Username for the form: ${cred.user || '(none in vault)'}. Page: ${url}. ` +
+    'Page snapshots would show the password now: click the button by a ref from an earlier snapshot.');
+  return 0;
+}
+
+// ---------- main ----------
+
+function parseArgs(argv) {
+  const a = { target: null, item: null, list: false, start: false, signup: false, submit: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--item') a.item = argv[++i];
+    else if (argv[i] === '--list') a.list = true;
+    else if (argv[i] === '--start') a.start = true;
+    else if (argv[i] === '--signup') a.signup = true;
+    else if (argv[i] === '--submit') a.submit = true;
+    else if (!a.target) a.target = argv[i];
+  }
+  return a;
+}
+
+async function main() {
+  const a = parseArgs(process.argv.slice(2));
+  if (a.list) {
+    for (const i of op(['item', 'list', '--vault', vault()])) {
+      if ((i.category || '').toUpperCase() !== 'LOGIN') continue;
+      const hosts = (i.urls || []).map((u) => hostOf(u.href)).filter(Boolean);
+      console.log(`${i.title}${hosts.length ? '  (' + [...new Set(hosts)].join(', ') + ')' : ''}`);
+    }
+    return 0;
+  }
+  if (a.start) {
+    console.log((await startChrome()) ? `Started Bot Chrome (port ${PORT}).` : `Bot Chrome is already running (port ${PORT}).`);
+    return 0;
+  }
+  if (!a.target) {
+    console.log('Usage: signin <url or site> [--item "Vault title"] [--signup] | --list | --start');
+    return 2;
+  }
+
+  await startChrome();
+  const host = hostOf(a.target);
+  if (!host) { console.log(`Can't read a website from "${a.target}".`); return 2; }
+  const isUrl = /^[a-z]+:\/\//i.test(a.target) || a.target.includes('/');
+
+  const matches = matchItems(op(['item', 'list', '--vault', vault()]), host, a.item);
+  if (!matches.length) {
+    console.log(`No login for ${a.item ? '"' + a.item + '"' : host} in the "${vault()}" 1Password vault. ` +
+      'Ask Alex to add one there (with the website filled in), then run this again.');
+    return 3;
+  }
+  const allowed = matches.filter((i) => allowedOn(i, host));
+  if (!allowed.length) {
+    const m = matches[0];
+    const saved = allowedHosts(m);
+    console.log(`Won't use the "${m.title}" login on ${host}: ` + (saved.length
+      ? `it is saved for ${saved.join(', ')}, and logins are only typed into their own website.`
+      : 'it has no website saved in 1Password, so it is never typed into any page. ' +
+        'If this is the right site, ask Alex to add the website to that item.'));
+    return 3;
+  }
+  const item = allowed[0];
+
+  // Use a tab already on that site (the bot may have opened the sign-in
+  // page); otherwise open the URL it gave.
+  const tabs = await pages();
+  let target = tabs.find((t) => isUrl ? t.url === a.target : false) ||
+    tabs.find((t) => siteOf(hostOf(t.url)) === siteOf(host));
+  if (!target) {
+    const url = isUrl ? a.target : `https://${a.target.replace(/^\/+/, '')}`;
+    target = await openTab(url);
+    await sleep(3000);
+  }
+  const tab = new Tab(target.webSocketDebuggerUrl);
+  await tab.open();
+  try {
+    await tab.send('Page.bringToFront');
+    if (!(await pageGuard(tab, item))) return 6;
+    const cred = credentials(item.id);
+    if (a.signup) return await fillSignup(tab, cred, a.submit);
+    let didUser = false, didPass = false, didOtp = false;
+    // Up to 3 screens: email, then password, then a one-time code.
+    for (let step = 0; step < 3; step++) {
+      const f = await waitForFields(tab, step === 0 ? 8000 : 10000);
+      if ((f.pass || f.user || f.otp) && !(await pageGuard(tab, item))) return 6;
+      if (f.pass && !didPass) {
+        if (f.user && !f.userFilled && cred.user) await typeInto(tab, 'user', cred.user);
+        if (!cred.pass) { console.log(`The "${cred.title}" login has no password in 1Password.`); return 4; }
+        await typeInto(tab, 'pass', cred.pass);
+        didPass = true;
+        await submit(tab, f.button);
+      } else if (f.user && !f.pass && !didUser && !didPass) {
+        if (!cred.user) { console.log(`The "${cred.title}" login has no username in 1Password.`); return 4; }
+        await typeInto(tab, 'user', cred.user);
+        didUser = true;
+        await submit(tab, f.button);
+      } else if (f.otp && didPass && cred.hasOtp && !didOtp) {
+        await typeInto(tab, 'otp', totp(item.id));
+        didOtp = true;
+        await submit(tab, f.button);
+      } else break;
+      await sleep(3000);
+    }
+
+    await sleep(1500);
+    const after = await tab.eval(FIND_FIELDS).catch(() => ({ pass: false, otp: false, url: '' }));
+    const who = `${cred.title} login${cred.user ? ' (' + cred.user + ')' : ''}`;
+    if (!didPass && !didUser) {
+      console.log(`No sign-in form found on ${after.url || host}. Open the site's sign-in page in Bot Chrome and run this again with that URL.`);
+      return 5;
+    }
+    if (after.pass) {
+      console.log(`Entered the ${who}, but the page still asks for a password: the login may be wrong or the site wants a captcha. Page: ${after.url}`);
+      return 6;
+    }
+    if (!didPass) {
+      // Two-step forms (United: number, Continue, password) can stall after
+      // the first screen. Never call that "signed in" (2026-11-29).
+      console.log(`Entered the ${who} username, but no password box came up, so not signed in. ` +
+        `The site may be blocking the browser or wants another step. Page: ${after.url}`);
+      return 6;
+    }
+    const wantsCode = after.otp || await tab.eval(`/(verification|security|one-time|6-digit) code/i.test(document.body.innerText)`).catch(() => false);
+    if (wantsCode) {
+      console.log(`Entered the ${who}. The site now wants a one-time code: check email (cos mail-search ${siteOf(host).split('.')[0]} code) or ask Alex. Page: ${after.url}`);
+      return 0;
+    }
+    console.log(`Signed in with the ${who}${didOtp ? ' and its one-time code' : ''}. Now on: ${after.url}`);
+    return 0;
+  } finally {
+    tab.close();
+  }
+}
+
+if (require.main === module) {
+  main().then((code) => process.exit(code), (e) => {
+    // Never echo op's raw output: print the message only.
+    console.log(`signin failed: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { hostOf, siteOf, matchItems, allowedHosts, allowedOn, safePageUrl, readEnv, parseArgs,
+  op, vault, startChrome, pages, openTab, Tab, sleep, PORT, ENDPOINT };

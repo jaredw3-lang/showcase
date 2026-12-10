@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14532d">
+<title>Vegas</title>
+<style>
+  :root { --green:#14532d; --green2:#166534; --bg:#f4f1ea; --card:#fff; --red:#b91c1c; --t1:#166534; --t2:#1e40af; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; }
+  body { font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+         background:var(--bg); color:#1c1c1e; min-height:100dvh; }
+  header { background:var(--green); color:#fff; padding:max(14px,env(safe-area-inset-top)) 16px 14px 16px;
+           font-weight:600; font-size:18px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:2; }
+  header a { color:#fff; text-decoration:none; }
+  header a.back { font-size:22px; line-height:1; }
+  header button.link { margin-left:auto; background:none; border:0; color:#fff; font:inherit; font-size:14px; font-weight:400; padding:0; }
+  main { padding:14px 16px 32px; display:flex; flex-direction:column; gap:14px; max-width:640px; margin:0 auto; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:#6b7280; margin:8px 2px 0; font-weight:700; }
+  .card { background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .muted { color:#6b7280; font-size:14px; }
+  input[type=text], input[type=number] { font:inherit; border:1px solid #d1d5db; border-radius:10px; padding:8px 10px; width:100%; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .row + .row { margin-top:8px; }
+  .btn { border:0; border-radius:12px; padding:12px 14px; font:inherit; font-weight:600; background:var(--green); color:#fff; width:100%; }
+  .btn.ghost { background:#e5e7eb; color:#1c1c1e; }
+  .btn:disabled { opacity:.4; }
+  .stand { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; text-align:center; }
+  .stand .nm { font-size:13px; color:#6b7280; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stand .pt { font-size:22px; font-weight:700; }
+  .stand .money { font-size:13px; }
+  .pos { color:var(--green2); } .neg { color:var(--red); }
+  .holes { display:flex; gap:6px; overflow-x:auto; padding:2px 0 6px; scrollbar-width:none; }
+  .holes button { flex:0 0 36px; height:36px; border-radius:50%; border:1px solid #d1d5db; background:#fff; font:inherit; font-size:15px; }
+  .holes button.done { background:#dcfce7; border-color:#86efac; }
+  .holes button.cur { background:var(--green); color:#fff; border-color:var(--green); }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .hn { font-size:20px; font-weight:700; }
+  .par { display:flex; gap:6px; align-items:center; }
+  .par button { border:1px solid #d1d5db; background:#fff; border-radius:10px; padding:6px 10px; font:inherit; font-size:15px; }
+  .par button.on { background:var(--green); color:#fff; border-color:var(--green); }
+  .team { border-left:5px solid var(--t1); }
+  .team.b { border-left-color:var(--t2); }
+  .team .lbl { display:flex; justify-content:space-between; align-items:baseline; font-weight:700; margin-bottom:8px; }
+  .team .num { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .team .num small { font-size:12px; font-weight:700; color:#fff; background:var(--red); border-radius:6px; padding:1px 6px; vertical-align:middle; margin-left:6px; }
+  .score { display:flex; align-items:center; gap:10px; }
+  .score + .score { margin-top:10px; }
+  .score .who { flex:1; }
+  .step { display:flex; align-items:center; gap:6px; }
+  .step button { width:40px; height:40px; border-radius:50%; border:0; background:#e5e7eb; font-size:22px; line-height:1; }
+  .step .v { width:34px; text-align:center; font-size:22px; font-weight:700; }
+  .result { font-weight:600; text-align:center; padding:10px; border-radius:12px; background:#eef2ee; }
+  .result.wait { background:none; color:#6b7280; font-weight:400; }
+  .nav { display:flex; gap:10px; }
+  details.card summary { font-weight:600; cursor:pointer; }
+  details.card .inner { margin-top:10px; font-size:15px; }
+  details.card .inner p { margin:0 0 8px; }
+  table.sheet { width:100%; border-collapse:collapse; font-size:14px; }
+  table.sheet th, table.sheet td { padding:4px 3px; text-align:center; border-bottom:1px solid #eee; }
+  .set label { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:15px; }
+  .set label + label { margin-top:8px; }
+  .set input[type=number] { width:70px; text-align:center; }
+  .set input[type=checkbox] { width:22px; height:22px; accent-color:var(--green); flex:0 0 auto; }
+</style>
+</head>
+<body>
+<header><a class="back" href="/games" title="Back to games">←</a> 🎲 Vegas
+  <button class="link" id="newgame" hidden>New game</button></header>
+<main id="main"></main>
+<script src="/vegas-rules.js"></script>
+<script src="/live.js"></script>
+<script>
+// One phone keeps score for the group; the game lives in this phone's storage.
+const KEY = 'vegas:game';
+const main = document.getElementById('main');
+let game = load(), cur = 1;
+
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(_){ return null; } }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(game)); }catch(_){} LiveShare.changed(); }
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function money(v){ const a=Math.abs(v); const s=(a%1? a.toFixed(2): String(a)); return (v>0?'+$':v<0?'−$':'$')+s; }
+function name(i){ return game.players[i]; }
+function pair(t){ return name(t[0])+' & '+name(t[1]); }
+
+function rulesHtml(s){
+  return `<p><b>The idea.</b> Two teams of two. On each hole, put each team's two scores side by side to make one number, low score first: a 4 and a 5 is <b>45</b>, not 9. Lower number wins the difference in points: 45 vs. 56 is 11 points.</p>
+<p><b>Big numbers.</b> If someone makes 10 or more, that score goes first: a 10 and a 3 is <b>103</b>. That's what makes Vegas swingy.</p>
+<p><b>Flip the bird</b> (${s.flip?'on':'off'}). If your team makes a birdie and the other team doesn't, their number flips, high score first: their 4 and 8 becomes <b>84</b>. If both teams birdie, nobody flips.</p>
+<p><b>Birdies double</b> (${s.birdieDouble?'on':'off'}). The winning team's birdie doubles the hole, an eagle triples it.</p>
+<p><b>Partners</b> ${s.rotate?'switch every 6 holes, so everyone partners everyone.':'stay the same all round.'} Each player wins or loses their team's points at $${s.perPoint} a point. Points add up fast, so keep the stake small. Agree gross or net scores on the 1st tee; change the rules in Settings.</p>`;
+}
+
+// ---------- setup ----------
+function setup(){
+  document.getElementById('newgame').hidden = true;
+  main.innerHTML='';
+  let prev = []; try{ prev = JSON.parse(localStorage.getItem('wolf:names'))||[]; }catch(_){}
+  const box = el('div','card');
+  box.append(el('div',null,'Four players. The first two are partners, and the last two.'));
+  const inputs = [];
+  for(let i=0;i<4;i++){
+    const r = el('div','row'); const inp = el('input'); inp.type='text';
+    inp.placeholder = ['Team 1 player','Team 1 partner','Team 2 player','Team 2 partner'][i];
+    inp.value = prev[i] || ''; inp.autocapitalize='words';
+    inputs.push(inp); r.append(inp); box.append(r);
+  }
+  const st = Object.assign({}, VEGAS_DEFAULTS);
+  const msg = el('div','muted');
+  const go = el('button','btn','Start game');
+  go.onclick = ()=>{
+    const players = inputs.map(x=>x.value.trim());
+    if(players.some(p=>!p)){ msg.textContent='Vegas needs 4 players.'; return; }
+    try{ localStorage.setItem('wolf:names', JSON.stringify(players)); }catch(_){}
+    game = { players, settings: st, holes:{}, started: new Date().toISOString() };
+    cur = 1; save(); play();
+  };
+  main.append(el('h2',null,'New game'), box, settingsCard(st, null), go, msg, rulesCard(st));
+}
+
+function settingsCard(st, onChange){
+  const d = el('details','card set'); d.append(el('summary',null,'Settings'));
+  const inner = el('div','inner');
+  const l1 = el('label'); l1.append(el('span',null,'$ per point'));
+  const i1 = el('input'); i1.type='number'; i1.min='0'; i1.step='0.05'; i1.value=st.perPoint; i1.inputMode='decimal';
+  i1.onchange = ()=>{ const v=parseFloat(i1.value); if(Number.isFinite(v)&&v>=0){ st.perPoint=v; onChange&&onChange(); } };
+  l1.append(i1); inner.append(l1);
+  const chk = (k, label) => { const l = el('label'); l.append(el('span',null,label));
+    const i = el('input'); i.type='checkbox'; i.checked=st[k];
+    i.onchange = ()=>{ st[k]=i.checked; onChange&&onChange(); }; l.append(i); inner.append(l); };
+  chk('flip','Birdie flips the other team\'s number');
+  chk('birdieDouble','Winning birdie doubles the hole (eagle triples)');
+  chk('rotate','Switch partners every 6 holes');
+  d.append(inner); return d;
+}
+
+function rulesCard(st){
+  const d = el('details','card'); d.append(el('summary',null,'How Vegas works'));
+  const inner = el('div','inner'); inner.innerHTML = rulesHtml(st); d.append(inner); return d;
+}
+
+// ---------- play ----------
+function play(){
+  document.getElementById('newgame').hidden = false;
+  const res = run(game), nets = settle(game);
+  main.innerHTML='';
+
+  const stand = el('div','card stand');
+  game.players.forEach((p,i)=>{
+    const c = el('div'); const v = res.totals[i];
+    c.append(el('div','nm',p), el('div','pt '+(v>0?'pos':v<0?'neg':''),(v>0?'+':'')+v), el('div','money '+(nets[i]>0?'pos':nets[i]<0?'neg':''), money(nets[i])));
+    stand.append(c);
+  });
+
+  const chips = el('div','holes');
+  for(let h=1;h<=18;h++){
+    const b = el('button', (res.holes[h]?'done ':'')+(h===cur?'cur':''), String(h));
+    b.onclick = ()=>{ cur=h; play(); }; chips.append(b);
+  }
+
+  main.append(stand, chips, ...holeCards(res));
+  const nav = el('div','nav');
+  const back = el('button','btn ghost','← Hole '+(cur-1)); back.disabled = cur===1; back.onclick=()=>{ cur--; play(); };
+  const fwd = el('button','btn', cur<18 ? 'Hole '+(cur+1)+' →' : 'Done'); fwd.disabled = cur===18; fwd.onclick=()=>{ cur++; play(); };
+  nav.append(back, fwd); main.append(nav);
+
+  main.append(LiveShare.card(), sheet(res), settingsCard(game.settings, ()=>{ save(); play(); }), rulesCard(game.settings));
+  const chip = chips.querySelector('.cur'); if(chip) chip.scrollIntoView({inline:'center', block:'nearest'});
+}
+
+function holeCards(res){
+  const h = cur, hole = game.holes[h] = game.holes[h] || { scores: [] };
+  hole.par = hole.par || 4;   // par only matters for birdies (flip, doubles)
+  const top = el('div','card top');
+  top.append(el('div','hn','Hole '+h));
+  const par = el('div','par'); par.append(el('span','muted','Par'));
+  [3,4,5].forEach(p=>{ const b=el('button',hole.par===p?'on':'',String(p)); b.onclick=()=>{ hole.par=p; save(); play(); }; par.append(b); });
+  top.append(par);
+
+  const out = res.holes[h], teams = teamsFor(game, h);
+  const cards = teams.map((t,k)=>{
+    const c = el('div','card team'+(k?' b':''));
+    const lbl = el('div','lbl'); lbl.append(el('span',null,pair(t)));
+    const num = el('span','num', out ? String(out.nums[k]) : '––');
+    if(out && out.flipped[k]) num.append(el('small',null,'FLIPPED'));
+    lbl.append(num); c.append(lbl);
+    t.forEach(i=>{
+      const r = el('div','score'), who = el('div','who', name(i));
+      const step = el('div','step'), v = el('div','v', hole.scores[i]||'–');
+      const set = x => { hole.scores[i]=x; save(); play(); };
+      const minus = el('button',null,'−'), plus = el('button',null,'+');
+      minus.onclick = ()=> set(Math.max(1,(hole.scores[i]||hole.par+1)-1));
+      plus.onclick = ()=> set((hole.scores[i]||hole.par-1)+1);
+      step.append(minus, v, plus); r.append(who, step); c.append(r);
+    });
+    return c;
+  });
+
+  const box = el('div','result');
+  if(!out){ box.className='result wait'; box.textContent='Enter all four scores.'; }
+  else if(out.nums[0]===out.nums[1]) box.textContent='Push: no points.';
+  else {
+    const w = out.nums[0]<out.nums[1]?0:1, diff = Math.abs(out.points[0]);
+    box.textContent = `${pair(out.teams[w])} win ${diff} point${diff===1?'':'s'}`+(out.mult>1?` (×${out.mult})`:'');
+  }
+  return [top, ...cards, box];
+}
+
+function sheet(res){
+  const d = el('details','card'); d.append(el('summary',null,'Scorecard'));
+  const t = el('table','sheet'), head = el('tr');
+  head.append(el('th',null,'Hole'), el('th',null,'Par'), el('th',null,'Numbers'));
+  game.players.forEach(p=>head.append(el('th',null,p.slice(0,6))));
+  t.append(head);
+  for(let h=1;h<=18;h++){
+    const r = res.holes[h]; if(!r) continue;
+    const tr = el('tr');
+    tr.append(el('td',null,String(h)), el('td',null,String(game.holes[h].par)), el('td',null,r.nums.join(' v ')));
+    r.points.forEach(p=>tr.append(el('td',p>0?'pos':p<0?'neg':'',(p>0?'+':'')+p)));
+    t.append(tr);
+  }
+  const inner = el('div','inner'); inner.append(t); d.append(inner); return d;
+}
+
+document.getElementById('newgame').onclick = ()=>{
+  if(confirm('Start a new game? This one will be cleared.')){ LiveShare.stop(); try{ localStorage.removeItem(KEY); }catch(_){} game=null; setup(); }
+};
+
+LiveShare.init('vegas', ()=>game, ()=>{ try{ localStorage.setItem(KEY, JSON.stringify(game)); }catch(_){} });
+if(game && game.players){
+  const r = run(game); cur = 18; for(let h=1;h<=18;h++){ if(!r.holes[h]){ cur=h; break; } }
+  play();
+} else setup();
+</script>
+</body>
+</html>

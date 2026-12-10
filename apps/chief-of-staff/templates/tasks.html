@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}All tasks{% endblock %}
+{% block heading %}All tasks{% endblock %}
+{% block subheading %}<div class="sub"><a href="{{ url_for('today') }}">‹ To-do</a></div>{% endblock %}
+
+{% block content %}
+
+{{ m.add_box() }}
+
+<section>
+  <form method="get" class="row tight" style="margin-bottom:10px">
+    <select name="status" onchange="this.form.submit()">
+      {% for s, label in [('open','Open'), ('done','Done'), ('dropped','Dropped')] %}
+        <option value="{{ s }}" {{ 'selected' if status == s }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select name="area" onchange="this.form.submit()">
+      <option value="">Every area</option>
+      {% for a in AREAS %}
+        <option value="{{ a }}" {{ 'selected' if area == a }}>{{ a }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit">Filter</button></noscript>
+  </form>
+
+  <div class="card">
+    {% for t, steps in groups %}
+      {{ m.task_row(t, progress=progress.get(t.id)) }}
+      {% for s in steps %}{{ m.task_row(s, is_step=True) }}{% endfor %}
+    {% endfor %}
+    {% if not groups %}
+      <div class="empty">
+        Nothing here{% if area %} in {{ area }}{% endif %}.
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}

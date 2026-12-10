@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name if p else 'New project' }}{% endblock %}
+{% block heading %}{{ p.name if p else 'New project' }}{% endblock %}
+{% block subheading %}
+  <div class="sub"><a href="{{ url_for('projects_page') }}">‹ Projects</a>
+    {%- if p %} · {{ p.status }}{% if git and git.last_at %} · changed {{ ago(git.last_at) }}{% endif %}{% endif %}</div>
+{% endblock %}
+
+{% macro form(p) %}
+  <form method="post" action="{{ url_for('project_update', project_id=p.id) if p else url_for('project_add') }}">
+    <label for="name">Name</label>
+    <input id="name" type="text" name="name" required value="{{ p.name if p else '' }}">
+    <label for="about">What it is</label>
+    <input id="about" type="text" name="about" value="{{ (p.about or '') if p else '' }}" placeholder="One line">
+    <label for="next_step">Next step</label>
+    <textarea id="next_step" name="next_step" placeholder="Where you left off, or what to do next">{{ (p.next_step or '') if p else '' }}</textarea>
+    <label for="waiting_on">Waiting on</label>
+    <input id="waiting_on" type="text" name="waiting_on" value="{{ (p.waiting_on or '') if p else '' }}" placeholder="Leave empty if nothing">
+    <div class="row">
+      <div>
+        <label for="folder">Folder</label>
+        <input id="folder" type="text" name="folder" value="{{ (p.folder or '') if p else '' }}" placeholder="~/code/…">
+      </div>
+      <div>
+        <label for="status">Status</label>
+        <select id="status" name="status">
+          {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if (p and p.status == s) or (not p and new_status == s) }}>{{ s }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div style="margin-top:14px"><button class="primary" type="submit">{{ 'Save' if p else 'Add project' }}</button></div>
+  </form>
+{% endmacro %}
+
+{% block content %}
+
+{% if p %}
+<form method="post" action="{{ url_for('project_status', project_id=p.id) }}" class="quick status-buttons">
+  {% for s, label in [('idea', 'Idea'), ('active', 'Active'), ('paused', 'Paused'), ('done', 'Complete ✓')] %}
+    <button type="submit" name="status" value="{{ s }}" class="{{ 'sel' if p.status == s }}"
+            {% if p.status == s %}aria-pressed="true"{% endif %}>{{ label }}</button>
+  {% endfor %}
+</form>
+
+<section>
+  <div class="card">
+    <dl class="facts">
+      {% if p.about %}<dt>What it is</dt><dd>{{ p.about }}</dd>{% endif %}
+      {% if p.next_step or p.status != 'idea' %}<dt>Next step</dt><dd>{{ p.next_step or '—' }}</dd>{% endif %}
+      {% if p.waiting_on %}<dt>Waiting on</dt><dd class="waiting">{{ p.waiting_on }}</dd>{% endif %}
+    </dl>
+  </div>
+</section>
+
+<section>
+  <div class="card pad work">
+    {% if session_state %}
+      <p class="work-state">
+        <span class="pulse {{ session_state }}"></span>
+        {% if session_state == 'busy' %}Claude is working on this now.
+        {% elif session_state == 'done' %}Claude finished and reported back. The session stays open about 12 hours
+        in case you want to reply, then closes itself.
+        {% else %}Claude stopped and needs you: it has a question, or something only you can do.{% endif %}
+      </p>
+      <p class="note">Open the Claude app and look for “{{ p.name }}” to follow along or reply.</p>
+      <form method="post" action="{{ url_for('project_stop', project_id=p.id) }}"
+            onsubmit="return confirm('Close this session? Anything it is in the middle of stops.')">
+        <button>Close session</button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('project_work', project_id=p.id) }}">
+        <label for="note">{{ 'Anything to tell it before it starts?' if p.status == 'idea' else 'Anything different from the next step?' }} <span class="muted">(optional)</span></label>
+        <textarea id="note" name="note" rows="2" placeholder="e.g. fix the login first"></textarea>
+        <div style="margin-top:10px"><button class="primary" type="submit">Work on this</button></div>
+      </form>
+      {% if p.status == 'idea' %}
+      <p class="note" style="margin-top:8px">Starts a Claude session on the Mac that turns this idea into a working first
+        version, in a new folder under ~/code, and moves it up to Active. If the idea needs a decision from you first, it asks.
+        It shows up in your Claude app, and messages you on Telegram when it's done.</p>
+      {% else %}
+      <p class="note" style="margin-top:8px">Starts a Claude session on the Mac in this project's folder. It shows up in
+        your Claude app, and messages you on Telegram when it's done.</p>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+{% if git %}
+<section>
+  <h2>In the folder</h2>
+  <div class="card">
+    <dl class="facts">
+      <dt>Folder</dt><dd><code>{{ p.folder }}</code></dd>
+      {% if git.missing %}
+        <dd class="waiting">Not found on the Mac.</dd>
+      {% else %}
+        {% if git.last_at %}<dt>Last change</dt><dd>{{ git.last_msg }} <span class="muted">· {{ ago(git.last_at) }}</span></dd>{% endif %}
+        {% if git.branch %}<dt>Branch</dt><dd>{{ git.branch }}{% if git.branch not in ('main', 'master') %} <span class="muted">· work in progress, not merged yet</span>{% endif %}</dd>{% endif %}
+        <dt>Unsaved</dt><dd>{% if git.unsaved %}{{ git.unsaved }} file{{ 's' if git.unsaved != 1 }} changed but not saved to git{% else %}nothing{% endif %}</dd>
+      {% endif %}
+    </dl>
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <details class="edit">
+    <summary>Edit</summary>
+    <div class="card pad">{{ form(p) }}</div>
+  </details>
+</section>
+{% else %}
+<section><div class="card pad">{{ form(None) }}</div></section>
+{% endif %}
+
+{% endblock %}

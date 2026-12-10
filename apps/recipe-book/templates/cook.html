@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Cooking {{ recipe.title }}{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  {# Finishing is not the only way off this screen — a cook started by mistake
+     shouldn't have to be rated to get out of the way. #}
+  <form method="post" action="{{ url_for('discard_cook', cook_id=cook.id) }}"
+        onsubmit="return confirm('Discard this cook? Anything you typed is kept in the history.')">
+    <button class="btn btn-quiet btn-sm" type="submit">Discard</button>
+  </form>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('finish_cook', cook_id=cook.id) }}">Finish</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>{{ recipe.title }}</h1>
+  <div class="source">Cooking now · started {{ cook.cooked_at | day }}</div>
+</div>
+
+
+{# What past cooks taught you, up top where it's useful — this is the payoff. #}
+{% if adjustments %}
+  <div class="card remember">
+    <h2>Remember</h2>
+    <ul class="adj-list">
+      {% for a in adjustments %}
+        <li><span class="adj-kind">{{ a.kind }}</span><span>{{ a.text }}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if recipe.ingredients %}
+  <details class="card" open>
+    <summary><h2 style="display:inline">Ingredients</h2></summary>
+    <ul class="ingredients check">
+      {% for i in recipe.ingredients %}
+        <li><label><input type="checkbox"> <span>{{ i }}</span></label></li>
+      {% endfor %}
+    </ul>
+  </details>
+{% endif %}
+
+{% if recipe.steps %}
+  <details class="card" open>
+    <summary><h2 style="display:inline">Steps</h2></summary>
+    <ol class="steps check">
+      {% for s in recipe.steps %}
+        <li><label><input type="checkbox"> <span>{{ s }}</span></label></li>
+      {% endfor %}
+    </ol>
+  </details>
+{% endif %}
+
+{# Rendered even when empty, hidden until it has something in it: the streaming
+   chat appends turns here, and it needs the container to already exist. #}
+<div class="card" id="chat-log" {% if not messages %}hidden{% endif %}>
+  <h2>This cook</h2>
+  {% for m in messages %}
+    <div class="turn {{ m.role }}">
+      {% if m.media_key %}
+        <img class="turn-photo" src="{{ url_for('media_file', key=m.media_key) }}" alt="">
+      {% endif %}
+      {% if m.content %}<div class="bubble">{{ m.content }}</div>{% endif %}
+    </div>
+  {% endfor %}
+</div>
+
+{# One box. Typing always records against this cook; with a key configured it
+   also answers. Nothing to decide mid-recipe about which field to use. #}
+<div class="card ask">
+  <h2>{{ 'Ask or note' if ai_ready else 'Notes' }}</h2>
+
+  {# The plain POST still works and is still correct — data-stream only upgrades
+     it to the streaming endpoint when the browser can handle it. #}
+  <form method="post" action="{{ url_for('cook_ask', cook_id=cook.id) }}"
+        enctype="multipart/form-data" class="photo-form stack"
+        data-stream="{{ url_for('cook_ask_stream', cook_id=cook.id) }}">
+    <input type="hidden" name="width"><input type="hidden" name="height">
+
+    <textarea name="text" rows="2" autocomplete="off"
+      placeholder="{{ 'Is this reduced enough? / Sauce broke, what now?' if ai_ready
+                     else 'Sauce broke — took it off the heat and whisked in water' }}"></textarea>
+
+    <div class="ask-row">
+      <label class="btn photo-btn" title="Attach a photo">
+        📷
+        <input type="file" name="photo" accept="image/*" hidden>
+      </label>
+      <button class="btn btn-primary" type="submit" style="flex:1">
+        {{ 'Send' if ai_ready else 'Save note' }}
+      </button>
+    </div>
+
+    <p class="hint upload-status"></p>
+
+    <details>
+      <summary class="hint">Remember this one permanently</summary>
+      <div class="row" style="margin-top:10px">
+        <label class="inline" style="flex:1">
+          <input type="checkbox" name="as_adjustment" value="1">
+          Add straight to the recipe
+        </label>
+        <select name="kind" style="flex:0 0 38%">
+          {% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+        </select>
+      </div>
+      <p class="hint">
+        Ticking this skips the review at the end — use it when you already know.
+      </p>
+    </details>
+  </form>
+
+  {% if not ai_ready %}
+    <p class="hint">No API key set, so notes are recorded but nothing answers.</p>
+  {% endif %}
+</div>
+
+{% if media %}
+  <div class="card">
+    <h2>Photos</h2>
+    <div class="gallery">
+      {% for m in media %}
+        <figure>
+          <img src="{{ url_for('media_file', key=m.storage_key) }}" alt="{{ m.caption or '' }}">
+          <form method="post" action="{{ url_for('delete_media', media_id=m.id) }}">
+            <button class="btn btn-quiet btn-sm" type="submit" title="Remove">×</button>
+          </form>
+        </figure>
+      {% endfor %}
+    </div>
+    <form method="post" action="{{ url_for('cook_photo', cook_id=cook.id) }}"
+          enctype="multipart/form-data" class="photo-form" data-autosubmit
+          style="margin-top:12px">
+      <input type="hidden" name="width"><input type="hidden" name="height">
+      <input type="hidden" name="kind" value="final">
+      <label class="btn photo-btn" style="width:100%">
+        📷 Photograph the finished dish
+        <input type="file" name="photo" accept="image/*" hidden>
+      </label>
+      <p class="hint upload-status"></p>
+    </form>
+  </div>
+{% endif %}
+
+<a class="btn" href="{{ url_for('recipe', recipe_id=recipe.id) }}"
+   style="width:100%">Pause — back to the recipe</a>
+
+{% endblock %}
+

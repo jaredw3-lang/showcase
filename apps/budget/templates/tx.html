@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="txh">{{ t.description }}</h1>
+<p class="muted">{{ t.date|day }} · {{ t.account }} · <strong>{{ t.amount|money }}</strong>
+  {% if t.chase_category %}· {{ 'Monarch' if t.fingerprint.startswith('monarch:') else 'Chase' }} says “{{ t.chase_category }}”{% endif %}</p>
+<form method="post" class="card pad">
+  <input type="hidden" name="back" value="{{ back }}">
+  <label>Counts as</label>
+  <div class="seg">
+    {% for k, name in [('spend', 'Spending'), ('income', 'Money in'), ('transfer', 'Ignore (transfer)')] %}
+      <label class="segopt"><input type="radio" name="kind" value="{{ k }}" {{ 'checked' if t.kind == k }}><span>{{ name }}</span></label>
+    {% endfor %}
+  </div>
+  <label>Category
+    <select name="category">
+      <option value="" {{ 'selected' if not t.category }}>{{ t.chase_category or 'Other' }} (default)</option>
+      {% for c in categories %}<option {{ 'selected' if t.category == c }}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="remember" value="1"> Do the same for everything containing</label>
+  <input type="text" name="pattern" value="{{ pattern }}" autocapitalize="off" autocorrect="off">
+  <p class="muted small">Applies to past transactions and future imports.</p>
+  <button class="btn primary wide" type="submit">Save</button>
+</form>
+<a class="btn ghost" href="{{ back }}">Back</a>
+{% endblock %}

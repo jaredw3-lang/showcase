@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}What should I make?{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  {% if messages %}
+    <form method="post" action="{{ url_for('plan_clear', plan_id=plan.id) }}">
+      <button class="btn btn-quiet btn-sm" type="submit">New thread</button>
+    </form>
+  {% endif %}
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">← Library</a>
+{% endblock %}
+
+{% block content %}
+
+
+{% if not messages %}
+  <div class="recipe-head">
+    <h1>What should I make?</h1>
+    <div class="source">
+      Knows all {{ recipe_count }} of your recipes — what you've rated, what you
+      haven't touched in months, and what you learned making each one.
+    </div>
+  </div>
+
+  {% if ai_ready %}
+    <div class="card">
+      <h2>Try asking</h2>
+      <ul class="starters">
+        <li>What haven't I made in a while that's quick?</li>
+        <li>Six people Friday — what scales well?</li>
+        <li>What's my best-rated thing that isn't pasta?</li>
+        <li>I want to use up a bunch of basil. Ideas?</li>
+      </ul>
+      <p class="hint">
+        For open-ended planning — a party, a whole menu from scratch — the Claude
+        app is still better. Paste that conversation into
+        <a href="{{ url_for('import_page') }}">Import</a> when you're done.
+      </p>
+    </div>
+  {% else %}
+    <div class="card warn">
+      <p>No <code>ANTHROPIC_API_KEY</code> in <code>.env</code>, so this can't run yet.</p>
+    </div>
+  {% endif %}
+{% endif %}
+
+{% if messages %}
+  <div class="card">
+    {% for m in messages %}
+      <div class="turn {{ m.role }}">
+        <div class="bubble">{{ m.content }}</div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="card ask">
+  <form method="post" action="{{ url_for('plan_ask') }}" class="photo-form stack">
+    <textarea name="text" rows="2" autocomplete="off" {{ 'autofocus' if not messages }}
+      placeholder="What should I make tonight?" required></textarea>
+    <button class="btn btn-primary" type="submit" style="width:100%"
+            {{ 'disabled' if not ai_ready }}>Ask</button>
+  </form>
+</div>
+
+{% endblock %}
+

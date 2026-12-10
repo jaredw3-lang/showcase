@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<a class="small" href="{{ url_for('history') }}">← History</a>
+<h1>{{ name }}</h1>
+{% if best %}<p class="lede">Best: <b>{{ best|setfmt }}</b> on {{ best.started_at|day }}</p>{% endif %}
+{% if rows %}
+{% set maxw = (rows|map(attribute='sets')|sum(start=[])|map(attribute='weight')|select|max) or 1 %}
+<section class="block">
+{% for r in rows %}
+  <div class="ex">
+    <div class="ex-head"><span>{{ r.started_at|day }}</span><span class="ex-dose">{% for st in r.sets %}{{ st|setfmt }}{{ ', ' if not loop.last }}{% endfor %}</span></div>
+    {% set top = r.sets|map(attribute='weight')|select|max %}
+    {% if top %}<div class="bar"><span style="width: {{ (top / maxw * 100)|round }}%"></span></div>{% endif %}
+  </div>
+{% endfor %}
+</section>
+{% else %}<p class="muted">Nothing logged for this yet.</p>{% endif %}
+{% endblock %}

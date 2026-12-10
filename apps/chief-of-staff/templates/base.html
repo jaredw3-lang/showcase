@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chief">
+<meta name="theme-color" content="#2f6f4f">
+<title>{% block title %}Chief of Staff{% endblock %}</title>
+<link rel="manifest" href="{{ url_for('manifest') }}">
+{% if viewer == 'sam' %}
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-sam.png') }}">
+{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>{% block heading %}Chief of Staff{% endblock %}</h1>
+    {% block subheading %}{% endblock %}
+    {% if viewer == 'sam' %}
+    <nav class="tabs">
+      <a href="{{ url_for('calendar_page') }}" class="{{ 'on' if request.endpoint == 'calendar_page' }}">Calendar</a>
+      <a href="{{ url_for('social_page') }}" class="{{ 'on' if request.endpoint == 'social_page' }}">Social</a>
+      <a href="{{ url_for('travel_page') }}" class="{{ 'on' if request.endpoint in ('travel_page', 'trip_detail') }}">Travel</a>
+      <a href="{{ url_for('phone_setup') }}" class="{{ 'on' if request.endpoint == 'phone_setup' }}">Phone</a>
+      {% if previewing %}<a href="{{ url_for('view_as', who='alex') }}">Back to your view</a>{% endif %}
+    </nav>
+    {% else %}
+    <nav class="tabs">
+      <a href="{{ url_for('today') }}" class="{{ 'on' if request.endpoint in ('today', 'tasks') }}">To-do
+        {%- if counts.open %}<span class="badge">{{ counts.open }}</span>{% endif %}</a>
+      <a href="{{ url_for('inbox') }}" class="{{ 'on' if request.endpoint == 'inbox' }}">Inbox
+        {%- if counts.pending %}<span class="badge hot">{{ counts.pending }}</span>{% endif %}</a>
+      <a href="{{ url_for('projects_page') }}" class="{{ 'on' if (request.endpoint or '').startswith('project') }}">Projects</a>
+      <a href="{{ url_for('travel_page') }}" class="{{ 'on' if request.endpoint in ('travel_page', 'trip_detail') }}">Travel</a>
+      <a href="{{ url_for('calendar_page') }}" class="{{ 'on' if request.endpoint == 'calendar_page' }}">Calendar</a>
+      <a href="{{ url_for('social_page') }}" class="{{ 'on' if request.endpoint == 'social_page' }}">Social</a>
+      <a href="{{ url_for('scheduled') }}" class="{{ 'on' if request.endpoint == 'scheduled' }}">Scheduled</a>
+      <a href="{{ url_for('recurring') }}" class="{{ 'on' if request.endpoint == 'recurring' }}">Repeating</a>
+      <a href="{{ url_for('activity') }}" class="{{ 'on' if request.endpoint == 'activity' }}">Log</a>
+    </nav>
+    {% endif %}
+  </div>
+</header>
+
+<div class="wrap">
+  {% if previewing %}<div class="flash">You're seeing Sam's version. <a href="{{ url_for('view_as', who='alex') }}">Back to yours</a></div>{% endif %}
+  {% with messages = get_flashed_messages() %}
+    {% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

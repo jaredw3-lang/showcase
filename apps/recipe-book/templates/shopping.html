@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ lst.name or 'Shopping list' }}{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('shopping_history') }}">All lists</a>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">Library</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>{{ heading }}</h1>
+  {# Hooks for the in-place tick: the counts update without a reload. #}
+  <div class="source" data-progress>
+    <span class="bought">{{ bought }}</span> of <span class="total">{{ total }}</span> bought<span
+      class="alldone">{% if bought == total and total %} · all done{% endif %}</span>
+  </div>
+  {% if recipes %}
+    <div class="meta" style="margin-top:8px">
+      {% for r in recipes %}{% if r %}
+        <a class="pill" href="{{ url_for('recipe', recipe_id=r.id) }}">{{ r.title }}</a>
+      {% endif %}{% endfor %}
+    </div>
+  {% endif %}
+</div>
+
+{# Ticks live in the database, not the browser — the whole reason this is a saved
+   list is so you can walk to the library mid-shop and come back to it intact. #}
+{% for aisle, items in aisles.items() %}
+  <div class="card">
+    <h2>{{ aisle }}</h2>
+    <ul class="shop">
+      {% for i in items %}
+        <li class="mine {{ 'done' if i.done }}" id="item-{{ i.id }}">
+          {# data-live: app.js posts these in the background and updates the row
+             in place. Without JS they stay ordinary forms that post and reload. #}
+          <form method="post" data-live action="{{ url_for('toggle_item', item_id=i.id) }}">
+            <button type="submit" class="tick" aria-label="Toggle bought">{{ '☑' if i.done else '☐' }}</button>
+          </form>
+          <span class="qty">{{ i.quantity }}</span>
+          <span class="what">
+            {{ i.name }}
+            {% if i.split %}<span class="mixed" title="Different units — not combined">≠</span>{% endif %}
+            <span class="for">
+              {% if i.source == 'manual' %}added by you
+              {% elif i.for_recipes %}{{ i.for_recipes }}{% endif %}
+            </span>
+          </span>
+          <form method="post" data-live action="{{ url_for('delete_item', item_id=i.id) }}">
+            <button type="submit" class="btn btn-quiet btn-sm">×</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endfor %}
+
+{# The whole list as plain text, so it can leave here: to whoever is doing the
+   shop instead of you, into Notes, into a message. It is rendered with the page
+   rather than fetched, because the moment you want it is the moment you're
+   standing in a shop with one bar of signal.
+
+   The textarea IS the feature and the button is the shortcut. Select-all-and-
+   copy works in every browser, on http as well as https, and with JS off; the
+   clipboard API works in none of those reliably, so it can't be the only way
+   out. Closed by default — this is for before or after the shop, not during. #}
+{% if total %}<details class="card export">
+  <summary><h2 style="display:inline">Copy this list</h2></summary>
+  <textarea id="list-text" class="export-text" rows="14" readonly
+            aria-label="The whole list as plain text">{{ text }}</textarea>
+  <button class="btn btn-sm copy-btn" type="button" data-copy="#list-text" hidden>Copy</button>
+  <p class="hint">
+    Ticked items come across as [x], so someone picking up where you left off can
+    see what's already in the trolley.
+  </p>
+</details>{% endif %}
+
+<div class="card ask">
+  <h2>Anything else?</h2>
+  <form method="post" action="{{ url_for('add_to_list', list_id=lst.id) }}" class="stack">
+    <textarea name="text" rows="2" autocomplete="off" required
+      placeholder="paper towels, 2 gallons milk, coffee filters, a lime"></textarea>
+    <button class="btn btn-primary" type="submit" style="width:100%">Add to this list</button>
+    <p class="hint">
+      Type it however it comes out — it gets split up and filed into the right
+      aisle above. Doesn't have to have anything to do with the recipes.
+    </p>
+  </form>
+</div>
+
+<form method="post" action="{{ url_for('delete_list', list_id=lst.id) }}"
+      onsubmit="return confirm('Delete this whole list?')">
+  <button class="btn btn-danger btn-sm" type="submit">Delete this list</button>
+</form>
+
+{% endblock %}

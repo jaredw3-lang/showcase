@@ -1,0 +1,490 @@
+#!/usr/bin/env node
+// Fills a checkout page's card fields with one of Alex's cards from the
+// "Chief of Staff" 1Password vault, in Bot Chrome. Alex asked for this on
+// 2026-10-14: he saved his cards to the vault so the bot can pay.
+//
+// Like bin/signin, the card number, expiry and security code go from
+// 1Password straight into the page and never reach the bot (Claude): this
+// prints only the card's name, its last 4 digits and which fields it filled.
+// It never clicks pay: the bot still gets Alex's yes on item, total, card
+// and address first, then clicks the button itself.
+//
+//   paycard --list                            cards in the vault (title, last 4, expiry)
+//   paycard nordstrom.com --card "Alex Visa"  fill the card on the open checkout tab
+//   paycard https://example.com/checkout      same, picking that tab (or opening it)
+//   paycard <url> --card X --box number="input[data-fieldtype=encryptedCardNumber]" --box cvv=...
+//       fill exactly those boxes (CSS, matched in whichever frame has it), picked
+//       from a look at the EMPTY form; kinds: number exp month year cvv name
+//   paycard <url> --check [--box ...]         which card boxes the page has; reads no card,
+//       types nothing, no alert. Run it first so the real fill happens once.
+//   paycard <url> --test-card [--box ...]     Visa test number 4111..., no alert: check
+//       which boxes take it (never submit), then clear the form and use the real card
+//
+// Card fields inside payment iframes (Stripe, Braintree, Adyen...) are found too.
+
+const signin = require('./signin');
+const { hostOf, siteOf, op, vault, startChrome, pages, openTab, Tab, sleep, ENDPOINT, safePageUrl } = signin;
+const { execFileSync } = require('node:child_process');
+const os = require('node:os');
+const path = require('node:path');
+
+// Security (2026-11-21, threat model: an outside attacker). Every fill sends
+// Alex a Telegram line (cos tell) so a card filled on a site he doesn't
+// recognize is caught at once; and only https checkout pages are filled.
+function notify(text) {
+  try {
+    execFileSync(path.join(os.homedir(), 'code', 'chief-of-staff', 'cos'), ['tell', text],
+      { stdio: 'ignore', timeout: 30000 });
+  } catch { console.log('(Could not send Alex the card-use notice.)'); }
+}
+
+// ---------- the card ----------
+
+// 1Password stores expiry as "202812", "12/2028", "12/28" or "2028/12".
+function parseExpiry(v) {
+  const s = String(v || '').trim();
+  let m;
+  let month, year;
+  if ((m = s.match(/^(\d{4})(\d{2})$/))) [, year, month] = m;
+  else if ((m = s.match(/^(\d{4})\s*[/-]\s*(\d{1,2})$/))) [, year, month] = m;
+  else if ((m = s.match(/^(\d{1,2})\s*[/-]\s*(\d{2}|\d{4})$/))) [, month, year] = m;
+  else return null;
+  month = Number(month);
+  year = Number(year.length === 2 ? '20' + year : year);
+  if (month < 1 || month > 12) return null;
+  return { month, year };
+}
+
+// Pulls the card out of a 1Password CREDIT_CARD item (op item get --format json).
+function cardFrom(item) {
+  const fields = item.fields || [];
+  const by = (ids, label, type) => (fields.find((f) => ids.includes(f.id) && f.value) ||
+    fields.find((f) => label && label.test(f.label || '') && f.value) ||
+    fields.find((f) => type && (f.type || '').toUpperCase() === type && f.value) || {}).value || '';
+  const number = by(['ccnum'], /card ?number|^number$/i, 'CREDIT_CARD_NUMBER').replace(/\D/g, '');
+  return {
+    title: item.title,
+    number,
+    last4: number.slice(-4),
+    cvv: by(['cvv'], /cvv|cvc|verification|security code/i, null).replace(/\D/g, ''),
+    expiry: parseExpiry(by(['expiry'], /expir/i, 'MONTH_YEAR')),
+    name: by(['cardholder'], /cardholder|name on card/i, null),
+  };
+}
+
+function cards() {
+  return op(['item', 'list', '--vault', vault()])
+    .filter((i) => (i.category || '').toUpperCase() === 'CREDIT_CARD');
+}
+
+// The vault card by title: exact, else the only one containing the words.
+function pickCard(list, want) {
+  if (!want) return list.length === 1 ? list : [];
+  const w = want.toLowerCase();
+  const exact = list.filter((i) => i.title.toLowerCase() === w);
+  if (exact.length) return exact;
+  return list.filter((i) => i.title.toLowerCase().includes(w));
+}
+
+// ---------- the page ----------
+
+// Runs in the page (and in each payment iframe). Finds visible card fields,
+// marks them data-paycard="number|exp|month|year|cvv|name", and returns
+// which it found and how the expiry wants to be typed.
+// boxes: {kind: css selector} the bot picked from a screenshot of the EMPTY
+// form (Alex's idea, 2026-11-29). A kind given a box is filled only there,
+// never by label guessing.
+const findFields = (boxes = {}) => `(() => {
+  const boxes = ${JSON.stringify(boxes)};
+  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  document.querySelectorAll('[data-paycard]').forEach((el) => el.removeAttribute('data-paycard'));
+  const text = (el) => {
+    const lab = (el.labels && [...el.labels].map((l) => l.innerText).join(' ')) || '';
+    // Hosted fields (Heartland on flysfo.com, Spreedly on Pirate Ship) put one
+    // bare input in an iframe named for it ("card-cvv", ".../cvvField.html"),
+    // so the frame's name and page are hints too.
+    const frameName = window !== window.top ? [window.name, location.pathname].filter(Boolean).join(' ') : '';
+    return [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('data-elements-stable-field-name'), lab, frameName]
+      .filter(Boolean).join(' ');
+  };
+  // Many checkouts (Spreedly on Pirate Ship, 2026-11-30) make the security
+  // code a password box so it shows as dots. A password box counts only when
+  // it is labeled as the card's code; a login password never does.
+  const CODE = /cvv|cvc|csc|security.?code|card.?code|verification.?(code|number|value)/i;
+  // One-time sign-in codes (Shop Pay, Link, 2FA) are never the card's code.
+  const OTP = /one.?time|otp|sms|2fa|two.?factor|text(ed)?.?code|email(ed)?.?code|log.?in|sign.?in|pass.?word|\bpin\b/i;
+  const cardCode = (el) => el.type === 'password' && !OTP.test(text(el))
+    && ((el.autocomplete || '').toLowerCase() === 'cc-csc' || CODE.test(text(el)));
+  const all = [...document.querySelectorAll('input, select')].filter(vis);
+  const els = all.filter((el) => cardCode(el) || !['hidden', 'checkbox', 'radio', 'submit', 'button', 'password', 'email'].includes(el.type));
+  const found = {};
+  const mark = (kind, el) => {
+    el.setAttribute('data-paycard', kind);
+    found[kind] = { select: el.tagName === 'SELECT', placeholder: el.placeholder || '', maxLength: el.maxLength };
+  };
+  for (const [kind, sel] of Object.entries(boxes)) {
+    let el = null;
+    try { el = document.querySelector(sel); } catch {}
+    if (el && el.matches('input, select') && vis(el)) mark(kind, el);
+  }
+  // Gift card boxes ("cardNumber" on rag-bone.com's Adyen checkout) are never the card.
+  const gift = (el) => /gift/i.test(text(el)) || !!el.closest('[class*="gift" i], [id*="gift" i]');
+  const take = (kind, test) => {
+    if (found[kind] || kind in boxes) return;
+    const el = els.find((e) => !e.hasAttribute('data-paycard') && !gift(e) && test(e, (e.autocomplete || '').toLowerCase(), text(e)));
+    if (el) mark(kind, el);
+  };
+  take('number', (e, ac, t) => ac === 'cc-number' || /card.?num|cc.?num|cardnumber|credit.?card.?(no|#)|\\bpan\\b/i.test(t));
+  take('cvv', (e, ac, t) => ac === 'cc-csc' || (CODE.test(t) && !OTP.test(t)));
+  take('month', (e, ac, t) => ac === 'cc-exp-month' || (/month|\\bmm\\b/i.test(t) && !/yy/i.test(t)));
+  take('year', (e, ac, t) => ac === 'cc-exp-year' || (/year|\\byy(yy)?\\b/i.test(t) && !/mm/i.test(t)));
+  take('exp', (e, ac, t) => ac === 'cc-exp' || /expir|exp.?date|mm\\s*\\/\\s*yy|\\bexp\\b/i.test(t));
+  take('name', (e, ac, t) => ac === 'cc-name' || /name.?on.?card|card.?holder|cc.?name|cardname/i.test(t));
+  // Boxes nobody claimed (labels only, never what is typed in them), so a
+  // missing field can be pointed at with --box on the next run.
+  const others = all.filter((el) => !el.hasAttribute('data-paycard') && !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(el.type))
+    .map((el) => ({ type: el.type, id: el.id || '', hint: text(el).slice(0, 80) }));
+  return { found, others, url: location.href };
+})()`;
+const FIND_FIELDS = findFields();
+
+// What to type into each field. Pure, so it is tested.
+function valuesFor(card, found) {
+  const out = {};
+  if (found.number) out.number = card.number;
+  if (card.expiry) {
+    const mm = String(card.expiry.month).padStart(2, '0');
+    const yyyy = String(card.expiry.year);
+    if (found.exp) {
+      const f = found.exp;
+      const long = /yyyy/i.test(f.placeholder) || (f.maxLength >= 7 && !/yy\b/i.test(f.placeholder) && f.maxLength < 100);
+      out.exp = `${mm}/${long ? yyyy : yyyy.slice(2)}`;
+    }
+    if (found.month) out.month = mm;
+    if (found.year) out.year = found.year.maxLength === 2 ? yyyy.slice(2) : yyyy;
+  }
+  // Typed in this order: Stripe's one-box card field ignores the security
+  // code until the expiry is in (Fairway Golf, 2026-11-29).
+  if (found.cvv && card.cvv) out.cvv = card.cvv;
+  if (found.name && card.name) out.name = card.name;
+  return out;
+}
+
+// Picks the <select> option for a month/year, by value or by text.
+const SELECT_OPTION = (kind, value) => `(() => {
+  const el = document.querySelector('[data-paycard="${kind}"]');
+  if (!el) return false;
+  const want = ${JSON.stringify(value)};
+  const n = Number(want);
+  const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const ok = (o) => { const v = (o.value || '').trim(), t = (o.text || '').trim().toLowerCase();
+    if (v === want || t === want) return true;
+    if ('${kind}' === 'month') return Number(v) === n || Number(t.match(/^\\d+/)) === n || t.startsWith(months[n - 1]);
+    return Number(v) === n || Number(v) === n % 100 || t === String(n % 100) || t.includes(String(n)); };
+  const o = [...el.options].find(ok);
+  if (!o) return false;
+  el.value = o.value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+})()`;
+
+const VALUE_LENGTH = (kind) => `(() => { const el = document.querySelector('[data-paycard="${kind}"]');
+  return el ? (el.value || '').length : -1; })()`;
+
+// One frame of a tab: scripts run in their own world inside that frame
+// (same page, same fields), so iframes from the checkout's own site work too.
+class Frame {
+  constructor(tab, contextId) { this.tab = tab; this.contextId = contextId; }
+  send(method, params) { return this.tab.send(method, params); }
+  async eval(expr) {
+    const r = await this.tab.send('Runtime.evaluate',
+      { expression: expr, returnByValue: true, awaitPromise: true, contextId: this.contextId });
+    if (r.exceptionDetails) throw new Error('page script failed');
+    return r.result.value;
+  }
+}
+
+async function framesOf(tab) {
+  const { frameTree } = await tab.send('Page.getFrameTree');
+  const ids = [];
+  const walk = (n) => { ids.push(n.frame.id); (n.childFrames || []).forEach(walk); };
+  walk(frameTree);
+  const out = [];
+  for (const frameId of ids) {
+    try {
+      const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId, worldName: 'paycard' });
+      out.push(new Frame(tab, executionContextId));
+    } catch {} // a frame in another process: reached through its own target
+  }
+  return out;
+}
+
+async function typeInto(frame, kind, text) {
+  const ok = await frame.eval(`(() => { const el = document.querySelector('[data-paycard="${kind}"]');
+    if (!el) return false; el.scrollIntoView({block: 'center'}); el.focus(); el.select && el.select();
+    return { had: (el.value || '').length > 0 }; })()`);
+  if (!ok) return false;
+  // Clear only a box that has text: in Stripe's one-box card field, Backspace
+  // in an empty security code box jumps back and eats the expiry's last digit
+  // (Fairway Golf, 2026-11-29).
+  if (ok.had) {
+    await frame.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await frame.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  }
+  await frame.send('Input.insertText', { text });
+  await sleep(150);
+  return (await frame.eval(VALUE_LENGTH(kind))) > 0;
+}
+
+// Stripe's one-box card field (Fairway Golf, 2026-11-29) keeps the expiry and
+// security code boxes hidden until the number is typed, so look again after
+// each round of typing until nothing new shows up.
+async function fillFrame(frame, card, done, boxes) {
+  for (let round = 0; round < 3; round++) {
+    const { found } = await frame.eval(findFields(boxes));
+    const values = valuesFor(card, found);
+    let progress = false;
+    for (const [kind, value] of Object.entries(values)) {
+      if (done.has(kind)) continue;
+      const ok = found[kind].select ? await frame.eval(SELECT_OPTION(kind, value)) : await typeInto(frame, kind, value);
+      if (ok) { done.add(kind); progress = true; }
+    }
+    if (!progress) return;
+    await sleep(400);
+  }
+}
+
+// Every frame of a tab, in page order.
+async function fillTab(tab, card, done, boxes = {}) {
+  for (const frame of await framesOf(tab)) {
+    try { await fillFrame(frame, card, done, boxes); } catch {}
+  }
+}
+
+// --check: which card boxes the page has, typing nothing.
+async function scanTab(tab, seen, others, boxes = {}) {
+  for (const frame of await framesOf(tab)) {
+    try {
+      const r = await frame.eval(findFields(boxes));
+      Object.keys(r.found).forEach((k) => seen.add(k));
+      for (const o of r.others) others.push({ ...o, site: hostOf(r.url) || '' });
+    } catch {}
+  }
+}
+
+// Payment iframes from another site run in their own process, as their own
+// target (and may nest), so collect them all under the checkout tab.
+async function iframeTargets(pageTarget) {
+  const all = (await (await fetch(`${ENDPOINT}/json/list`)).json()).filter((t) => t.type === 'iframe');
+  if (!all.some((t) => t.parentId)) {
+    // Without parent links we can't tell which tab an iframe belongs to:
+    // never reach into another tab's frames.
+    const tabs = (await (await fetch(`${ENDPOINT}/json/list`)).json()).filter((t) => t.type === 'page');
+    return tabs.length === 1 ? all : [];
+  }
+  const ids = new Set([pageTarget.id]);
+  const out = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const t of all) {
+      if (!ids.has(t.id) && ids.has(t.parentId)) { ids.add(t.id); out.push(t); grew = true; }
+    }
+  }
+  return out;
+}
+
+function parseArgs(argv) {
+  const a = { target: null, card: null, list: false, boxes: {}, testCard: false, check: false, again: false };
+  const kinds = ['number', 'exp', 'month', 'year', 'cvv', 'name'];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--card') a.card = argv[++i];
+    else if (argv[i] === '--test-card') a.testCard = true;
+    else if (argv[i] === '--check') a.check = true;
+    else if (argv[i] === '--again') a.again = true;
+    else if (argv[i] === '--box') {
+      const m = String(argv[++i] || '').match(/^(\w+)=(.+)$/s);
+      if (!m || !kinds.includes(m[1])) throw new Error(`--box wants kind=selector, kind one of ${kinds.join('|')}`);
+      a.boxes[m[1]] = m[2];
+    }
+    else if (argv[i] === '--list') a.list = true;
+    else if (!a.target) a.target = argv[i];
+  }
+  return a;
+}
+
+const TEST_CARD = { title: 'TEST card', number: '4111111111111111', last4: '1111', cvv: '737',
+  expiry: { month: 3, year: 2030 }, name: 'Test Card' };
+
+function expiryText(e) {
+  return e ? `${String(e.month).padStart(2, '0')}/${e.year}` : 'no expiry';
+}
+
+// Find the checkout tab for a url or site name (opening it if needed).
+async function checkoutTab(where) {
+  await startChrome();
+  const host = hostOf(where);
+  if (!host) return null;
+  const isUrl = /^[a-z]+:\/\//i.test(where) || where.includes('/');
+  const tabs = await pages();
+  let target = tabs.find((t) => isUrl && t.url === where) ||
+    tabs.find((t) => siteOf(hostOf(t.url)) === siteOf(host));
+  if (!target) {
+    target = await openTab(isUrl ? where : `https://${where}`);
+    await sleep(4000);
+  }
+  return target;
+}
+
+// "Fill once", kept by the code and not just the instructions: a second real
+// fill on the same site within 15 minutes needs --again (each fill alerts Alex).
+const FILLS = path.join(os.homedir(), '.cache', 'paycard-fills.json');
+const COOLDOWN_MS = 15 * 60 * 1000;
+function lastFill(site, now = Date.now()) {
+  try { const t = JSON.parse(require('node:fs').readFileSync(FILLS, 'utf8'))[site]; return t && now - t < COOLDOWN_MS ? t : null; }
+  catch { return null; }
+}
+function recordFill(site, now = Date.now()) {
+  const fs = require('node:fs');
+  let all = {};
+  try { all = JSON.parse(fs.readFileSync(FILLS, 'utf8')); } catch {}
+  for (const [k, t] of Object.entries(all)) if (now - t > COOLDOWN_MS) delete all[k];
+  all[site] = now;
+  fs.mkdirSync(path.dirname(FILLS), { recursive: true });
+  fs.writeFileSync(FILLS, JSON.stringify(all));
+}
+
+const NAMES = { number: 'number', exp: 'expiry', month: 'expiry month', year: 'expiry year', cvv: 'security code', name: 'name on card' };
+
+// Look before filling, so the card goes in once (one "Card used" alert)
+// instead of once per guess. Reads no card and types nothing.
+async function check(a) {
+  if (!a.target) { console.log('Usage: paycard <checkout url> --check [--box kind=<css> ...]'); return 2; }
+  const target = await checkoutTab(a.target);
+  if (!target) { console.log(`Can't read a website from "${a.target}".`); return 2; }
+  const seen = new Set();
+  const others = [];
+  const page = new Tab(target.webSocketDebuggerUrl);
+  await page.open();
+  try {
+    // Payment iframes can load a moment after the page: look twice, like the fill.
+    for (let pass = 0; pass < 2 && !seen.has('number'); pass++) {
+      if (pass) { await sleep(3000); others.length = 0; }
+      await scanTab(page, seen, others, a.boxes);
+      for (const f of await iframeTargets(target)) {
+        const t = new Tab(f.webSocketDebuggerUrl);
+        try { await t.open(); await scanTab(t, seen, others, a.boxes); } catch {} finally { t.close(); }
+      }
+    }
+  } finally { page.close(); }
+  const hasExp = seen.has('exp') || (seen.has('month') && seen.has('year'));
+  const missing = [!seen.has('number') && 'number', !hasExp && 'expiry', !seen.has('cvv') && 'security code'].filter(Boolean);
+  console.log(`Found: ${[...seen].map((k) => NAMES[k]).join(', ') || 'no card boxes'}.`);
+  if (!missing.length) { console.log('Ready: run it again without --check (same --box options) to fill the card.'); return 0; }
+  console.log(`Missing: ${missing.join(', ')}.` + (seen.has('number')
+    ? ' Many forms (Stripe, Adyen, Braintree) show those boxes only after a number is typed: run --test-card (Visa test' +
+      ' number, no alert) to reveal them, then --check again. If still missing,'
+    : ' If the card form is open,') +
+    ' point at the box with --box kind=<css> (kinds: number exp month year cvv name) and check again. Other boxes on the page:');
+  // Payment-iframe boxes first: that's where a missing card box usually is.
+  const top = siteOf(hostOf(target.url));
+  const sorted = [...others.filter((o) => siteOf(o.site) !== top), ...others.filter((o) => siteOf(o.site) === top)];
+  for (const o of sorted.slice(0, 40)) console.log(`  ${o.site}  type=${o.type}${o.id ? `  #${o.id}` : ''}  "${o.hint}"`);
+  if (sorted.length > 40) console.log(`  ...and ${sorted.length - 40} more`);
+  return 7;
+}
+
+async function main() {
+  const a = parseArgs(process.argv.slice(2));
+  if (a.check) return check(a);
+  const list = a.testCard ? [] : cards();
+  if (a.list) {
+    if (!list.length) console.log(`No cards in the "${vault()}" vault.`);
+    for (const i of list) {
+      const c = cardFrom(op(['item', 'get', i.id, '--vault', vault()]));
+      console.log(`${c.title}  (ending ${c.last4 || '????'}, expires ${expiryText(c.expiry)})`);
+    }
+    return 0;
+  }
+  if (!a.target) {
+    console.log('Usage: paycard <checkout url or site> --check | --card "Vault card title" [--box number=<css> ...] [--again] | --test-card | --list');
+    return 2;
+  }
+  // --test-card: Visa's public test number, for checking a checkout's boxes
+  // without Alex's card (and without a "Card used" alert). Never submit it.
+  const picked = a.testCard ? [null] : pickCard(list, a.card);
+  if (picked.length !== 1) {
+    const names = list.map((i) => `"${i.title}"`).join(', ') || 'none';
+    console.log(a.card && !picked.length
+      ? `No card "${a.card}" in the vault. Cards: ${names}.`
+      : `Say which card with --card. Cards in the vault: ${names}.`);
+    return 3;
+  }
+  const card = a.testCard ? TEST_CARD : cardFrom(op(['item', 'get', picked[0].id, '--vault', vault()]));
+  if (!card.number) { console.log(`The "${card.title}" card has no number in 1Password.`); return 4; }
+
+  const target = await checkoutTab(a.target);
+  if (!target) { console.log(`Can't read a website from "${a.target}".`); return 2; }
+  const site = siteOf(hostOf(target.url)) || siteOf(hostOf(a.target));
+  const prev = !a.testCard && !a.again && lastFill(site);
+  if (prev) {
+    console.log(`Not filled: the card was already filled on ${site} at ${new Date(prev).toLocaleTimeString()}, and every fill ` +
+      'sends Alex an alert. Use --check (no alert) to see what is wrong. Only if the page really lost the card (reload, ' +
+      'decline) run again with --again, and tell Alex why.');
+    return 9;
+  }
+
+  const done = new Set();
+  const page = new Tab(target.webSocketDebuggerUrl);
+  await page.open();
+  let url = target.url;
+  try {
+    await page.send('Page.bringToFront');
+    url = (await page.eval('location.href').catch(() => '')) || url;
+    if (!safePageUrl(url)) {
+      console.log(`Stopped: ${url || 'the page'} is not an https page. Nothing was filled.`);
+      return 6;
+    }
+    // Payment iframes can load a moment after the page: look twice.
+    for (let pass = 0; pass < 2 && !done.has('number'); pass++) {
+      if (pass) await sleep(3000);
+      try { await fillTab(page, card, done, a.boxes); url = (await page.eval('location.href')) || url; } catch {}
+      for (const f of await iframeTargets(target)) {
+        const t = new Tab(f.webSocketDebuggerUrl);
+        try { await t.open(); await fillTab(t, card, done, a.boxes); } catch {} finally { t.close(); }
+      }
+    }
+  } finally {
+    page.close();
+  }
+
+  const label = `${card.title} (ending ${card.last4})`;
+  if (!done.has('number')) {
+    console.log(`No card number field found on ${url}. Open the checkout's card form (choose "credit card", ` +
+      `click "add a card") in Bot Chrome and run this again. Nothing was filled.`);
+    return 5;
+  }
+  const who = process.env.PAYCARD_WHO || "Alex's bot";
+  if (!a.testCard) recordFill(site);
+  if (!a.testCard) notify(`Card used: ${who} filled ${label} on ${hostOf(url) || url}. Nothing paid yet. ` +
+    'If you did not expect this, tell the bot to stop.');
+  const filled = [...done].map((k) => NAMES[k]).join(', ');
+  const missing = [];
+  if (!done.has('exp') && !(done.has('month') && done.has('year'))) missing.push('expiry');
+  if (!done.has('cvv') && card.cvv) missing.push('security code');
+  console.log(`Filled the ${label}: ${filled}.` +
+    (missing.length ? ` Could not find a field for: ${missing.join(', ')}. Run --check to see the boxes and point at it with --box (fill again only once --check says Ready), or send Alex the checkout link.` : '') +
+    ' Nothing was submitted: check the page, then place the order only with Alex\'s yes.');
+  return 0;
+}
+
+if (require.main === module) {
+  main().then((code) => process.exit(code), (e) => {
+    // Never echo op's raw output: print the message only.
+    console.log(`paycard failed: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { lastFill, recordFill, check, parseExpiry, cardFrom, pickCard, valuesFor, parseArgs, FIND_FIELDS, findFields, fillTab, iframeTargets };

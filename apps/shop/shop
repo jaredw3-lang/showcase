@@ -1,0 +1,4 @@
+#!/bin/zsh
+# The bot's way into the Shop app. `./shop -h` lists the commands.
+HERE=${0:A:h}
+exec $HERE/.venv/bin/python $HERE/cli.py "$@"

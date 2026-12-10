@@ -1,0 +1,14 @@
+node_modules/
+.env
+data/
+*.log
+.DS_Store
+.venv/
+profile/player-profile.md
+__pycache__/
+*.pyc
+profile/learned.md
+users.json
+profile/users/
+.session_key
+profile/fixes.md

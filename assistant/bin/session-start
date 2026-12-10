@@ -1,0 +1,12 @@
+#!/bin/zsh
+# SessionStart hook for the bot (startup and every /clear): hands each fresh
+# conversation the short list of unfinished business and pending reminders,
+# and nothing else. Everything older is looked up on demand.
+mem="${AI_MEMORY:-$HOME/ai-memory}"
+echo "Fresh conversation. Earlier chats were cleared; anything that matters is in ~/ai-memory."
+echo
+echo "== ~/ai-memory/open-threads.md =="
+cat "$mem/open-threads.md" 2>/dev/null || echo "(missing)"
+echo
+echo "== Pending reminders (bin/remind list) =="
+"${0:A:h}/remind" list

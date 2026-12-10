@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Today{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block subheading %}
+  <div class="sub">
+    {% if counts.overdue %}{{ counts.overdue }} overdue · {% endif %}
+    {{ due_today|length }} today
+    {% if counts.undated %} · {{ counts.undated }} with no date{% endif %}
+    {% if done_today %} · {{ done_today|length }} done{% endif %}
+  </div>
+{% endblock %}
+
+{% block content %}
+
+{{ m.quick_add() }}
+
+{# Overdue goes first and stays first. The entire point of the app is that the
+   thing you're avoiding is the thing you see. #}
+{% if overdue %}
+<section class="alarm">
+  <h2>Overdue <span class="n">{{ overdue|length }}</span></h2>
+  <div class="card">
+    {% for t in overdue %}{{ m.task_row(t) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if events_today %}
+<section>
+  <h2>On the calendar</h2>
+  <div class="card">
+    {% for e in events_today %}{{ m.event_row(e) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{# Everything dated today — including soft days you didn't keep, which roll
+   forward rather than vanishing. #}
+<section>
+  <h2>Today <span class="n">{{ due_today|length }}</span></h2>
+  <div class="card">
+    {% for t in due_today %}{{ m.task_row(t) }}{% endfor %}
+    {% if not due_today %}
+      <div class="empty">
+        {% if overdue %}Nothing else today — clear the overdue list.
+        {% else %}Nothing for today.{% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{# No date. This used to be a folded section at the very bottom, under the
+   calendar, and Alex said it was always hidden and never seen (2026-10-12).
+   Nothing pulls on these, so the page has to: they sit open, right under
+   today. #}
+{% if someday %}
+<section>
+  <h2>No date yet <span class="n">{{ someday|length }}</span></h2>
+  <div class="card">
+    {% for t in someday %}{{ m.task_row(t) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if stale %}
+<section>
+  <h2>You keep putting these off</h2>
+  <div class="card">
+    {% for t in stale %}{{ m.task_row(t) }}{% endfor %}
+  </div>
+  <p class="note" style="margin:8px 2px">
+    Each of these has moved three times or more.
+    Do it, give it a real day, or decide not to do it — leaving it here is the
+    one option that costs you something every day.
+  </p>
+</section>
+{% endif %}
+
+<section>
+  <h2>This week <span class="n">{{ soon|length }}</span></h2>
+  <div class="card">
+    {% for t in soon %}{{ m.task_row(t) }}{% endfor %}
+    {% if not soon %}<div class="empty">Nothing dated for the rest of the week.</div>{% endif %}
+  </div>
+</section>
+
+{% if events_soon %}
+<section>
+  <h2>Coming up</h2>
+  <div class="card">
+    {% for e in events_soon[:8] %}
+      <div class="event">
+        <div class="when">{{ e.starts_at|nice_date }}</div>
+        <div class="what">
+          {{ e.title }}
+          <div class="where">
+            {{ 'all day' if e.all_day else e.starts_at|nice_time }}
+            {%- if e.location %} · {{ e.location.splitlines()[0] }}{% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if snoozed %}
+<section>
+  <details class="fold">
+    <summary>Snoozed ({{ snoozed|length }})</summary>
+    <div class="card">
+      {% for t in snoozed %}{{ m.task_row(t) }}{% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{% if done_today %}
+<section>
+  <details class="fold">
+    <summary>Done today ({{ done_today|length }})</summary>
+    <div class="card">
+      {% for t in done_today %}{{ m.task_row(t) }}{% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{# What the old Everything tab offered that this page doesn't: history and an
+   area filter. Kept as a page, not a tab, since day to day this page is the list. #}
+<p class="center note">
+  <a href="{{ url_for('tasks', status='done') }}">Done</a> ·
+  <a href="{{ url_for('tasks', status='dropped') }}">Dropped</a> ·
+  <a href="{{ url_for('tasks') }}">All open, by area</a>
+</p>
+
+<section class="center">
+  <form method="post" action="{{ url_for('sync_calendar') }}">
+    <button class="link">Sync calendar</button>
+  </form>
+  <p class="note" style="font-size:12px">
+    {% if calendar_synced %}Calendar last read {{ calendar_synced[:16]|replace('T', ' ') }}
+    {% else %}Calendar not connected — set ICLOUD_APP_PASSWORD in .env{% endif %}
+  </p>
+</section>
+
+{% endblock %}

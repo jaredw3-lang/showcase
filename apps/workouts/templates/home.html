@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+{% if open_session %}
+  <a class="hero-card c-{{ open_session.code|lower }}" href="{{ url_for('session_view', session_id=open_session.id) }}">
+    <span class="kicker">In progress · started {{ open_session.started_at[11:16] }}</span>
+    <span class="hero-title">{{ open_session.workout_name }}</span>
+    <span class="hero-cta">Resume →</span>
+  </a>
+{% elif up_next %}
+  <div class="hero-card c-{{ up_next.code|lower }}">
+    <span class="kicker">Up next</span>
+    <span class="hero-title">{{ up_next.name }}</span>
+    <span class="muted">{{ up_next.lede }}</span>
+    <form method="post" action="{{ url_for('start', code=up_next.code) }}">
+      <button class="btn primary big">Start {{ up_next.name }}</button>
+    </form>
+    <a class="small" href="{{ url_for('program', code=up_next.code) }}">See the plan</a>
+  </div>
+{% endif %}
+
+<h2 class="sec">Something else</h2>
+<div class="grid2">
+  {% for w in workouts if not (up_next and w.id == up_next.id) %}
+  <form method="post" action="{{ url_for('start', code=w.code) }}">
+    <button class="tile c-{{ w.code|lower }}"><b>{{ w.name }}</b><span>Start</span></button>
+  </form>
+  {% endfor %}
+</div>
+
+<h2 class="sec">Recent</h2>
+{% for s in recent %}
+  <a class="row-link" href="{{ url_for('session_view', session_id=s.id) }}">
+    <span class="chip c-{{ s.code|lower }}">{{ s.code }}</span>
+    <span>{{ s.started_at|day }}</span>
+    <span class="muted">{{ s.n_sets }} sets{% if s.feel %} · felt {{ s.feel }}/5{% endif %}</span>
+  </a>
+{% else %}
+  <p class="muted">Nothing logged yet. Your first session starts the history.</p>
+{% endfor %}
+{% endblock %}

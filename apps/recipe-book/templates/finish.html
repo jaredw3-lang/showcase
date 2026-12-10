@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}How did it go?{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('cook', cook_id=cook.id) }}">Back</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>How did it go?</h1>
+  <div class="source">{{ recipe.title }} · {{ cook.cooked_at | day }}</div>
+</div>
+
+<form method="post" action="{{ url_for('finish_cook', cook_id=cook.id) }}">
+
+  <div class="card">
+    <h2>Rating</h2>
+    <div class="rating">
+      {% for n in [1,2,3,4,5] %}
+        <label>
+          <input type="radio" name="rating" value="{{ n }}" {{ 'checked' if cook.rating == n }}>
+          <span>{{ "★" * n }}</span>
+        </label>
+      {% endfor %}
+    </div>
+
+    <div class="field" style="margin-top:16px">
+      <label for="verdict">In a line</label>
+      <input type="text" id="verdict" name="verdict" value="{{ cook.verdict or '' }}"
+             placeholder="Best one yet — the lower heat did it">
+    </div>
+
+    <div class="field">
+      <label for="notes">Anything else</label>
+      <textarea id="notes" name="notes" rows="3"
+                placeholder="Guanciale rendered slower than I expected; start it earlier.">{{ cook.notes or '' }}</textarea>
+    </div>
+  </div>
+
+  {# The gate. Anything a model inferred during this cook waits here for a human
+     yes — a repository that confidently states the wrong thing is worse than one
+     that stays quiet. #}
+  {% if pending %}
+    <div class="card suggested">
+      <h2>Keep these lessons?</h2>
+      <p class="hint" style="margin:-6px 0 12px">
+        Picked up while you were cooking. Only what you tick joins “how I make it now”.
+      </p>
+      {% for a in pending %}
+        <label class="inline keep">
+          <input type="checkbox" name="keep" value="{{ a.id }}" checked>
+          <span><span class="adj-kind">{{ a.kind }}</span> {{ a.text }}</span>
+        </label>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if media %}
+    <div class="card">
+      <h2>Photos from this cook</h2>
+      <div class="gallery">
+        {% for m in media %}
+          <img src="{{ url_for('media_file', key=m.storage_key) }}" alt="">
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <button class="btn btn-primary" type="submit" style="width:100%">Save this cook</button>
+  <p class="hint" style="text-align:center; margin-top:12px">
+    The recipe and adjustments as they stand right now get frozen onto this cook,
+    so this rating still makes sense after you've changed things.
+  </p>
+
+</form>
+
+{# The way out for a night that didn't happen. Outside the form above so it can't
+   be reached by hitting enter in a text field. #}
+<form method="post" action="{{ url_for('discard_cook', cook_id=cook.id) }}"
+      onsubmit="return confirm('Discard this cook instead of saving it? Anything you typed is kept in the history.')">
+  <button class="btn btn-quiet" type="submit" style="width:100%; margin-top:18px">
+    Discard this cook
+  </button>
+  <p class="hint" style="text-align:center; margin-top:8px">
+    It won't count as having made this, and it gets no rating.
+  </p>
+</form>
+
+{% endblock %}

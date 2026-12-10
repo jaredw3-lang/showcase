@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_period.html" %}
+
+{% if not has_data %}
+  <div class="card empty">
+    <p><strong>No transactions yet.</strong></p>
+    <p class="muted">Download your Chase activity as CSV files and upload them here.</p>
+    <a class="btn primary" href="{{ url_for('import_view') }}">Import from Chase</a>
+  </div>
+{% else %}
+  <div class="hero">
+    <div class="kicker">{{ 'Spent so far' if is_current else 'Spent' }}</div>
+    <div class="big">{{ current.spent|money }}</div>
+    <div class="muted small">
+      {% if average is not none %}
+        {% set diff = current.spent - average %}
+        Typical {{ view }}: {{ average|money(false) }}
+        {% if not is_current %}· <span class="{{ 'over' if diff > 0 else 'under' }}">{{ diff|abs|money(false) }} {{ 'more' if diff > 0 else 'less' }}</span>{% endif %}
+      {% endif %}
+      {% if current.income %}· In: {{ current.income|money(false) }}{% endif %}
+    </div>
+    {% if month %}
+      <div class="small month-line">
+        Without home projects: <strong>{{ month.without|money(false) }}</strong>
+        {% if month.pace %}· on pace for <strong>{{ month.pace.spent|money(false) }}</strong>
+          ({{ month.pace.without|money(false) }} without){% endif %}
+        · <a href="{{ url_for('months') }}">Month by month →</a>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if to_check %}
+    <a class="card checkcard" href="{{ url_for('check') }}">
+      <strong>{{ to_check }} to check</strong>
+      <span class="muted small">odd charges and bills you might Venmo-request for →</span>
+    </a>
+  {% endif %}
+
+  <div class="bars" role="img" aria-label="Spending over the last {{ hist|length }} {{ view }}s">
+    {% for h in hist %}
+      <a class="bar {{ 'on' if h.start == start }}" href="{{ url_for('home', view=view, d=h.start) }}"
+         title="{{ h.label }}: {{ h.spent|money(false) }}">
+        <span class="fill" style="height: {{ (h.spent / peak * 100)|round(1) if h.spent > 0 else 0 }}%"></span>
+        <span class="tick">{{ h.start.strftime('%-m/%-d') if view == 'week' else h.start.strftime('%b')[0] }}</span>
+      </a>
+    {% endfor %}
+  </div>
+
+  <h2 class="sec">By category</h2>
+  {% if cats %}
+    <div class="card list">
+      {% set catmax = cats[0].spent if cats[0].spent > 0 else 1 %}
+      {% for c in cats %}
+        <a class="catrow" href="{{ url_for('transactions', view=view, d=start, cat=c.cat) }}">
+          <span class="cname">{{ c.cat }} <span class="muted small">{{ c.n }}</span></span>
+          <span class="camt">{{ c.spent|money(false) }}</span>
+          <span class="cbar"><span style="width: {{ ([c.spent, 0]|max / catmax * 100)|round(1) }}%"></span></span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">Nothing spent in this {{ view }}.</p>
+  {% endif %}
+
+  {% if top %}
+    <h2 class="sec">Biggest</h2>
+    <div class="card list">
+      {% for t in top %}{% include "_txrow.html" %}{% endfor %}
+    </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% block title %}{{ hunt.title }} · Shop{% endblock %}
+{% block body %}
+{% macro msg(m, tag=False) -%}
+<div class="msg {{ m.author }}" data-msg="{{ m.id }}">
+  <b>{{ "You" if m.author == "me" else "Bot" }}</b>
+  {%- if tag and m.item_title %} <a class="about" data-goto-item="{{ m.item_id }}">· {{ m.item_title }}</a>{% endif %}
+  <p>{{ m.text }}</p>
+</div>
+{%- endmacro %}
+<header class="top">
+  <a class="icon" href="/" aria-label="All searches">‹</a>
+  <button class="icon chat-btn" data-open-chat aria-label="Ask the bot">💬<i class="dot" data-chat-dot hidden></i></button>
+  <div class="top-title">
+    <h1>{{ hunt.title }}</h1>
+    <div class="sub">{{ hunt.created|short_date }}{% if hunt.note and not hunt.done %} · {{ hunt.note }}{% endif %}</div>
+  </div>
+  <button class="icon" data-reload aria-label="Refresh">↻</button>
+  <a class="icon" href="/settings" aria-label="Settings">⚙︎</a>
+</header>
+<button class="fresh" data-fresh hidden data-hunt="{{ hunt.id }}" data-at="{{ changed_at }}"{% if searching %} data-auto{% endif %}>
+  The bot added or changed something. <b>Tap to see it</b>
+</button>
+
+<nav class="tabs" data-tab="{{ tab_state }}">
+  {% for key, state, label in tabs %}
+  {% if state != "skipped" or hunt.counts[state] %}
+  <a href="?tab={{ key }}" class="tab{% if key == tab %} on{% endif %}" data-tab-state="{{ state }}">
+    {{ label }} <span data-tab-count="{{ state }}">{{ hunt.counts[state] }}</span>
+  </a>
+  {% endif %}
+  {% endfor %}
+</nav>
+
+{% if hunt.done %}
+<div class="status-bar is-done"><span>✓ This search is done ({{ hunt.done|short_date }}).</span>
+  <button data-done="0" data-hunt="{{ hunt.id }}">Reopen</button></div>
+{% elif hunt.counts.suggested == 0 and hunt.counts.kept == 0 and (hunt.counts.bought or hunt.counts.skipped) %}
+<div class="status-bar"><span>Nothing left to review or buy.</span>
+  <button data-done="1" data-hunt="{{ hunt.id }}">Mark done</button></div>
+{% endif %}
+
+{% if hunt.slots %}
+<nav class="sections" aria-label="Sections">
+  {% for s in hunt.slots %}
+  {% set first = s["items"]|first %}
+  {% set cover = (first.photos|selectattr("color_id", "equalto", first.current_color)|first) or (first.photos|first) %}
+  <button class="sec" data-goto="{{ s.id }}">
+    <span class="sec-ring">{% if cover %}<img src="/photos/{{ cover.file }}" alt="">{% else %}<span class="sec-blank"></span>{% endif %}</span>
+    <span class="sec-name">{{ s.name }}</span>
+    {% if s["items"]|length > 1 %}<span class="sec-n" data-sec-n>{{ s["items"]|length }}</span>{% endif %}
+  </button>
+  {% endfor %}
+</nav>
+{% endif %}
+
+{% if hunt.deadlines %}
+<div class="chips">
+  {% for d, stores in hunt.deadlines %}<span class="chip warn">⏰ {{ stores|join(", ") }} price ends {{ d|short_date }}</span>{% endfor %}
+</div>
+{% endif %}
+
+{% set outfit = hunt.slots|selectattr("outfit")|list %}
+<main class="feed">
+{% for s in hunt.slots %}
+<section class="post{% if loop.first %} current{% endif %}" data-slot="{{ s.id }}" data-name="{{ s.name }}">
+  <div class="sec-head">
+    <button class="arrow" data-step="-1" aria-label="Previous section">‹</button>
+    <div class="sec-title">
+      <h2>{{ s.name }}</h2>
+      <span data-count></span>
+    </div>
+    <button class="arrow" data-step="1" aria-label="Next section">›</button>
+  </div>
+
+  {% if s.outfit and outfit|length > 1 %}
+  <div class="outfit" aria-label="Worn together">
+    <div class="outfit-label">Worn together</div>
+    <div class="outfit-row">
+      {% for o in outfit %}
+      <button class="outfit-tile{% if o.id == s.id %} here{% endif %}" data-outfit-slot="{{ o.id }}" data-goto="{{ o.id }}">
+        <img data-outfit-img alt="" src="">
+        <span data-outfit-caption>{{ o.name }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% for it in s["items"] %}
+  <article class="card" data-item="{{ it.id }}" data-state="{{ it.state }}"
+           data-color="{{ it.current_color or '' }}" data-price="{{ it.price or 0 }}">
+    <div class="option-label" data-option-label></div>
+    <div class="photos-wrap">
+      <div class="photos" data-photos>
+        {% for p in it.photos %}
+        <img loading="lazy" decoding="async" src="/photos/{{ p.file }}" alt="{{ it.title }}"
+             data-color="{{ p.color_id or '' }}">
+        {% else %}
+        <div class="nophoto">No photo yet</div>
+        {% endfor %}
+      </div>
+      <div class="dots" data-dots></div>
+      <div class="badges">
+        {% if it.pick %}<span class="badge pick">★ Bot's pick</span>{% endif %}
+        <span class="badge state" data-badge></span>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="meta">{% if it.brand and it.brand|lower != it.store|lower %}{{ it.brand }} · {% endif %}{{ it.store }}</div>
+      <h3>{{ it.title }}</h3>
+      <div class="price">
+        {% if it.price is not none %}<b>{{ it.price|money }}</b>{% endif %}
+        {% if it.was_price and it.price and it.was_price > it.price %}
+          <s>{{ it.was_price|money }}</s>
+          <span class="off">−{{ ((1 - it.price / it.was_price) * 100)|round|int }}%</span>
+        {% endif %}
+        {% if it.size %}<span class="size">Size {{ it.size }}</span>{% endif %}
+      </div>
+
+      {% if it.colors %}
+      <div class="colors">
+        <div class="swatches" role="radiogroup" aria-label="Color">
+          {% for c in it.colors %}
+          <button class="swatch{% if c.id == it.current_color %} on{% endif %}" role="radio"
+                  aria-checked="{{ 'true' if c.id == it.current_color else 'false' }}"
+                  data-color-id="{{ c.id }}" data-name="{{ c.name }}"
+                  data-suggested="{{ c.suggested }}" data-chosen="{{ c.chosen }}" aria-label="{{ c.name }}"
+                  style="{% if c.cover %}background-image:url('/photos/{{ c.cover }}'){% else %}background:{{ c.name|swatch }}{% endif %}">
+          </button>
+          {% endfor %}
+        </div>
+        <div class="color-name">
+          <span data-color-name></span>
+          <span class="sugg" data-sugg hidden>· suggested</span>
+          {% if it.sold_out_colors %}<span class="soldout">· {{ it.sold_out_colors }} more sold out{% if it.size %} in {{ it.size }}{% endif %}</span>{% endif %}
+        </div>
+        {% if it.color_note %}<p class="note">🎨 {{ it.color_note }}</p>{% endif %}
+      </div>
+      {% endif %}
+
+      {% if it.why %}<p class="why">{{ it.why }}</p>{% endif %}
+      <div class="small">
+        {% if it.deadline %}<span>⏰ Price ends {{ it.deadline|short_date }}</span>{% endif %}
+        {% if it.cart %}<span>🛒 In cart: {{ it.cart }}</span>{% endif %}
+        {% if it.url %}<a href="{{ it.url }}" target="_blank" rel="noopener noreferrer">View at store ↗</a>{% endif %}
+      </div>
+    </div>
+
+    <div class="actions">
+      <button data-act="keep" data-in="suggested"><span>✓</span>To buy</button>
+      <button data-act="undo" data-in="kept skipped"><span>↩</span>Back to review</button>
+      <button data-act="skip" data-in="suggested kept"><span>✕</span>Skip</button>
+      <button data-act="more" data-in="suggested"><span>↻</span>Others</button>
+      <button data-act="buy" data-in="kept"><span>🛒</span>Buy now</button>
+    </div>
+
+    <div class="thread">
+      <div class="msgs" data-msgs="{{ it.id }}">
+        {% for m in by_item.get(it.id, []) %}{{ msg(m) }}{% endfor %}
+      </div>
+      <form class="ask" data-ask data-item="{{ it.id }}">
+        <input name="text" placeholder="Ask the bot about this…" autocomplete="off" enterkeyhint="send" maxlength="2000">
+        <button aria-label="Send">↑</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+
+  <div class="sec-foot" data-sec-foot></div>
+</section>
+{% else %}
+{% if searching %}
+<div class="searching">
+  <div class="spinner" aria-hidden="true"></div>
+  <b>The bot is searching{% if request_text %} for “{{ request_text }}”{% endif %}</b>
+  <p>Finds show up here as it adds them; this page updates by itself. You can leave and come back.</p>
+</div>
+{% else %}
+<p class="empty-list">{{ {"suggested": "Nothing left to review.", "kept": "Nothing on the buy list yet. Tap ✓ To buy on anything you've decided on.", "bought": "Nothing bought yet.", "skipped": "Nothing skipped."}[tab_state] }}</p>
+{% endif %}
+{% endfor %}
+</main>
+{% if not hunt.done and not searching %}
+<button class="mark-done" data-done="1" data-hunt="{{ hunt.id }}">Mark this search done</button>
+{% endif %}
+
+<div class="sheet" data-chat hidden data-hunt="{{ hunt.id }}" data-waiting="{{ waiting|join(',') }}"
+     data-last="{{ (msgs|last).id if msgs else 0 }}">
+  <div class="sheet-panel" role="dialog" aria-label="Ask the bot">
+    <div class="sheet-head">
+      <b>Ask the bot</b>
+      <span>Questions about anything in this list. Answers show up here.</span>
+      <button class="icon" data-close-chat aria-label="Close">✕</button>
+    </div>
+    <div class="msgs" data-msgs="all">
+      {% for m in msgs %}{{ msg(m, tag=True) }}{% else %}<p class="hint" data-empty>Ask anything: “What’s the cheapest way to cover all of this?” · “Find me a navy hat” · “Which of these matter most for rain?”</p>{% endfor %}
+    </div>
+    <form class="ask" data-ask>
+      <input name="text" placeholder="Ask about the whole list…" autocomplete="off" enterkeyhint="send" maxlength="2000">
+      <button aria-label="Send">↑</button>
+    </form>
+  </div>
+</div>
+
+<footer class="bar">
+  <div class="total">
+    <b data-total>{{ hunt.total|money if hunt.total else "$0" }}</b>
+    <span data-total-sub>To buy: {{ hunt.count }} item{{ "" if hunt.count == 1 else "s" }}{% if hunt.was_total > hunt.total %} · save {{ (hunt.was_total - hunt.total)|money }}{% endif %}</span>
+  </div>
+  <button class="send" data-send="{{ hunt.id }}" {% if not pending %}hidden{% endif %}>
+    Tell the bot <span data-pending>{{ pending }}</span>
+  </button>
+</footer>
+{% endblock %}

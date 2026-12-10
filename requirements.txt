@@ -1,0 +1,7 @@
+anthropic
+flask
+monarchmoneycommunity
+pillow
+python-dotenv
+typesafe-sdk
+waitress

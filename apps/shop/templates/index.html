@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top">
+  <span class="icon"></span>
+  <div class="top-title"><h1>Shop</h1><div class="sub">Everything the bot has found for you</div></div>
+  <a class="icon" href="/settings" aria-label="Settings">⚙︎</a>
+</header>
+<main class="hunts">
+  <form class="new-search" data-new-search>
+    <b>New search</b>
+    <textarea name="text" rows="2" placeholder="What are you looking for? e.g. “a warm golf beanie under $40” or “a gift for a friend who likes fly fishing”" maxlength="2000"></textarea>
+    <button>Start searching</button>
+  </form>
+  {% macro tile(h) -%}
+  <a class="hunt-tile{% if h.done %} done{% endif %}" href="/h/{{ h.id }}">
+    {% if h.cover %}<img src="/photos/{{ h.cover }}" alt="">{% else %}<div class="nophoto"></div>{% endif %}
+    <div>
+      <b>{{ h.title }}</b>
+      {% if h.done %}
+      <span>✓ Done {{ h.done|short_date }}{% if h.bought %} · bought {{ h.bought }} item{{ "" if h.bought == 1 else "s" }}, {{ h.bought_total|money }}{% endif %}</span>
+      {% else %}
+      <span>{{ h.created|short_date }}{% if h.note %} · {{ h.note }}{% endif %}</span>
+      <span class="counts">
+        {%- if h.review %}<i>{{ h.review }} to review</i>{% endif %}
+        {%- if h.count %}<i class="buy">{{ h.count }} to buy · {{ h.total|money }}</i>{% endif %}
+        {%- if h.bought %}<i class="got">{{ h.bought }} bought</i>{% endif %}
+      </span>
+      {% endif %}
+    </div>
+  </a>
+  {%- endmacro %}
+  {% set active = hunts|rejectattr("done")|list %}
+  {% set finished = hunts|selectattr("done")|list %}
+  {% if active %}<h2 class="list-head">Active</h2>{% endif %}
+  {% for h in active %}{{ tile(h) }}{% endfor %}
+  {% if finished %}<h2 class="list-head muted">Done</h2>{% endif %}
+  {% for h in finished %}{{ tile(h) }}{% endfor %}
+  {% if not hunts %}<p class="empty">Nothing yet. Start a search above, or ask the bot on Telegram.</p>{% endif %}
+</main>
+{% endblock %}

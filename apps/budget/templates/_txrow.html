@@ -1,0 +1,5 @@
+<a class="txrow {{ t.kind }}" href="{{ url_for('tx', tx_id=t.id, back=request.full_path) }}">
+  <span class="tdesc">{{ t.description }}</span>
+  <span class="tamt">{% if t.kind == 'spend' %}{{ (-t.amount)|money }}{% else %}{{ t.amount|money }}{% endif %}</span>
+  <span class="tmeta muted small">{{ t.date|day }} · {{ t.cat if t.kind == 'spend' else t.kind|capitalize }} · {{ t.account }}{% if t.pending %} · pending{% endif %}</span>
+</a>

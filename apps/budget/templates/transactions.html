@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_period.html" %}
+<div class="filters">
+  {% if cat %}<a class="chip" href="{{ url_for('transactions', view=view, d=start, kind=kind) }}">{{ cat }} ✕</a>{% endif %}
+  {% for k, name in [('spend', 'Spending'), ('income', 'Money in'), ('transfer', 'Transfers')] %}
+    <a class="chip {{ 'on' if kind == k }}" href="{{ url_for('transactions', view=view, d=start, cat=cat, kind=(none if kind == k else k)) }}">{{ name }}</a>
+  {% endfor %}
+</div>
+{% if rows %}
+  <p class="muted small">{{ rows|length }} transaction{{ 's' if rows|length != 1 }}{% if total %} · {{ total|money }} spent{% endif %}</p>
+  <div class="card list">
+    {% for t in rows %}{% include "_txrow.html" %}{% endfor %}
+  </div>
+  <p class="muted small">Transfers (card payments, moving money between your accounts) are left out of spending so nothing is counted twice. Tap any row to change it.</p>
+{% else %}
+  <p class="muted">Nothing here for {{ label }}.</p>
+{% endif %}
+{% endblock %}

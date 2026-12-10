@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Coach · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Coach</h1>
+<p class="lede">Knows your program, every logged set, your flares and learnings. Ask about today, a twinge, or what to change. Program changes it suggests wait in <a href="{{ url_for('changes') }}">review</a> unless you tell it to make them permanent.</p>
+{% set chat_url = url_for('coach_ask') %}
+<section class="chat">{% include "_chat.html" %}</section>
+{% if messages %}<form method="post" action="{{ url_for('coach_clear') }}" data-confirm="Clear this conversation?"><button class="btn ghost sm">Start a fresh conversation</button></form>{% endif %}
+{% endblock %}

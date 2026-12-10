@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""What Alex said to Claude in the last N days, for the weekly review.
+
+Reads the Claude Code transcripts (~/.claude/projects/*/*.jsonl) and prints
+only his own messages: Telegram texts, voice messages and what he typed in
+sessions. Not tool output, not the agents' replies, not the kickoff prompts
+that the app writes for him. Grouped by session, oldest first.
+
+    week-digest [--days 7]
+"""
+import argparse
+import datetime
+import glob
+import json
+import os
+import re
+
+PROJECTS = os.path.expanduser("~/.claude/projects")
+MAX_CHARS = 700
+# Prompts machines wrote, not Alex.
+MACHINE = (
+    "You're working on Alex's project", "You are working on to-do",
+    "You're working on to-do", "Caveat:", "[Request interrupted", "<command-",
+    "<local-command", "<system-reminder", "<task-notification", "This session is being continued",
+    "You are the nightly librarian", "You are the weekly reviewer", "You're Alex's to-do agent",
+)
+# Fragments of machine prompts that don't sit at the very start.
+MACHINE_ANYWHERE = ("decide whether an AI agent should try to work on one item",)
+VOICE = re.compile(r"^\[Voice message from Alex[^\]]*\]\s*")
+CHANNEL = re.compile(r"<channel[^>]*>(.*?)</channel>", re.S)
+
+
+def his_words(text):
+    """The part of a user message Alex wrote, or None."""
+    text = text.strip()
+    if not text:
+        return None
+    m = CHANNEL.search(text)
+    if m:
+        return m.group(1).strip() or None
+    if text.startswith(MACHINE) or text.startswith("<") or any(f in text for f in MACHINE_ANYWHERE):
+        return None
+    m = VOICE.match(text)
+    return ("🎤 " + text[m.end():]) if m else text
+
+
+def messages(path, since):
+    title, out = None, []
+    with open(path, errors="replace") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") == "ai-title":
+                title = d.get("aiTitle") or d.get("title") or title
+            if d.get("type") != "user" or d.get("isMeta"):
+                continue
+            ts = d.get("timestamp") or ""
+            try:
+                when = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if when < since:
+                continue
+            content = d.get("message", {}).get("content")
+            texts = [content] if isinstance(content, str) else [
+                b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+            for t in texts:
+                words = his_words(t)
+                if words:
+                    if len(words) > MAX_CHARS:
+                        words = words[:MAX_CHARS] + " …"
+                    out.append((when, words))
+    return title, out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=int, default=7)
+    a = ap.parse_args()
+    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=a.days)
+    sessions = []
+    for path in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+        if os.path.getmtime(path) < since.timestamp():
+            continue
+        title, msgs = messages(path, since)
+        if msgs:
+            sessions.append((msgs[0][0], title or os.path.basename(path), os.path.basename(os.path.dirname(path)), msgs))
+    print(f"# What Alex said to Claude, last {a.days} days ({len(sessions)} sessions)\n")
+    for start, title, folder, msgs in sorted(sessions):
+        print(f"## {start.astimezone():%a %m-%d %H:%M} · {title} · ({folder})")
+        for when, words in msgs:
+            print(f"- {when.astimezone():%m-%d %H:%M} {words}".replace("\n", " "))
+        print()
+
+
+if __name__ == "__main__":
+    main()

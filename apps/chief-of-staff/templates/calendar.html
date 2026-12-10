@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% from "_ask_box.html" import ask_box with context %}
+{% from "_event_form.html" import event_form %}
+{% block title %}Calendar{% endblock %}
+{% block heading %}Calendar{% endblock %}
+{% block subheading %}
+  <div class="sub">{{ calendar_name }}, the calendar you and Sam share. Changes here go straight to it.</div>
+{% endblock %}
+
+{% block content %}
+
+<div class="cal-nav">
+  <a href="{{ url_for('calendar_page', **m.prev) }}" aria-label="Earlier">‹</a>
+  <h2>{{ m.title }}</h2>
+  <a href="{{ url_for('calendar_page', **m.next) }}" aria-label="Later">›</a>
+  <a class="cal-today" href="{{ url_for('calendar_page') }}">Today</a>
+</div>
+<div class="cal-views">
+  <a href="{{ url_for('calendar_page', day=day.isoformat()) }}" class="{{ 'on' if m.view == 'weeks' }}">4 weeks</a>
+  <a href="{{ url_for('calendar_page', month=day.strftime('%Y-%m'), day=day.isoformat()) }}" class="{{ 'on' if m.view == 'month' }}">Month</a>
+</div>
+
+<div class="cal-grid">
+  <div class="cal-week cal-dows">
+    {% for name in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}<div class="cal-dow">{{ name }}</div>{% endfor %}
+  </div>
+  {% for w in m.weeks %}
+  <div class="cal-week" style="grid-template-rows: 22px repeat({{ w.lanes }}, 16px) 1fr">
+    {# Each day is a link under everything else in its column, so a tap
+       anywhere in the column that isn't a bar opens that day. #}
+    {% for c in w.days %}
+      {% if c.hidden %}
+      <div class="cal-day gone" style="grid-column: {{ loop.index }}; grid-row: 1 / span {{ w.lanes + 2 }}"></div>
+      {% else %}
+      <a class="cal-day {{ 'out' if not c.in_month }} {{ 'today' if c.today }} {{ 'sel' if c.selected }}"
+         style="grid-column: {{ loop.index }}; grid-row: 1 / span {{ w.lanes + 2 }}"
+         href="{{ url_for('calendar_page', day=c.date.isoformat(), **m.here) }}">
+        <span class="cal-num">{{ c.date.day }}</span>
+      </a>
+      {% endif %}
+    {% endfor %}
+    {% for b in w.bars %}
+      <a class="chip bar {{ chip_class(b.event) }} {{ 'cont-left' if b.cont_left }} {{ 'cont-right' if b.cont_right }}"
+         style="grid-column: {{ b.col }} / span {{ b.span }}; grid-row: {{ b.lane + 2 }}"
+         href="{{ url_for('calendar_page', day=b.event.start_date, **m.here) }}">{{ b.event.title }}</a>
+    {% endfor %}
+    {% for c in w.days %}
+      <div class="cal-singles" style="grid-column: {{ loop.index }}; grid-row: {{ w.lanes + 2 }}">
+        {% for e in c.events %}<span class="chip {{ chip_class(e) }}">{{ e.title }}</span>{% endfor %}
+        {% if c.more %}<span class="chip-more">+{{ c.more }}</span>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% if m.view == 'weeks' and m.has_past %}
+  <p class="note" style="margin-top:6px; text-align:center">
+    {% if m.show_past %}<a href="{{ url_for('calendar_page', start=m.here.start, day=day.isoformat()) }}">Hide past days</a>
+    {% else %}<a href="{{ url_for('calendar_page', start=m.here.start, day=day.isoformat(), past=1) }}">Show past days</a>{% endif %}
+  </p>
+{% endif %}
+
+<div class="who-legend" style="margin-top:10px">
+  <span><i class="dot who-both"></i>Both</span>
+  <span><i class="dot who-sam"></i>Sam</span>
+  <span><i class="dot who-alex"></i>Alex</span>
+  <span><i class="dot who-none"></i>Other</span>
+</div>
+
+<section id="day">
+  <h2>{{ day.strftime('%A %-d %B') }} <span class="n">{{ m.day_events|length }}</span></h2>
+  <div class="card">
+    {% for e in m.day_events %}
+      <div class="item social-item {{ chip_class(e) }}" id="e{{ e.id }}">
+        <div class="body">
+          <div class="meta social-when"><span>{{ S.when_line(e) }}</span></div>
+          <span class="title">{% if e.status == 'cancelled' %}Cancelled: {% endif %}{{ e.title }}</span>
+          <div class="meta">
+            {% if e.place %}<span><a href="https://maps.apple.com/?q={{ e.place|replace('\n', ' ')|urlencode }}" target="_blank" rel="noopener">{{ S.short_place(e.place) }}</a></span>{% endif %}
+            {% if e.confirmation %}<span>Confirmation <b>{{ e.confirmation }}</b></span>{% endif %}
+            {% if e.source != 'calendar' %}<span class="tag">not on the calendar</span>{% endif %}
+          </div>
+          {% if e.details %}<div class="notes">{{ e.details }}</div>{% endif %}
+          <details class="edit">
+            <summary>Change</summary>
+            {% if e.repeats %}
+              <p class="note">A repeating event: change or delete it in the Calendar app.</p>
+            {% else %}
+              {{ event_form(e, url_for('calendar_save', event_id=e.id), 'Save', whose=true) }}
+              {% if e.source == 'calendar' %}
+                <form method="post" action="{{ url_for('social_delete', event_id=e.id) }}" style="margin-top:8px"
+                      onsubmit="return confirm('Delete this from the shared calendar? It disappears from Sam\'s phone too.')">
+                  <input type="hidden" name="back" value="calendar">
+                  <button class="danger" type="submit">Delete from calendar</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ url_for('social_push', event_id=e.id) }}" class="inline" style="margin-top:8px">
+                  <input type="hidden" name="back" value="calendar">
+                  <button type="submit" class="mini">Put on calendar</button>
+                </form>
+              {% endif %}
+            {% endif %}
+          </details>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty">Nothing on this day.</div>
+    {% endfor %}
+  </div>
+</section>
+
+<section>
+  {{ ask_box('Calendar tab, looking at ' ~ day.strftime('%A %-d %B %Y'), "e.g. Move dinner with Marco to 7:30. Or: add Tahoe Dec 18-21.") }}
+</section>
+
+<section>
+  <details class="fold" {{ 'open' if not m.day_events }}>
+    <summary>Add an event on {{ day.strftime('%a %-d %b') }}</summary>
+    <div class="card pad">
+      {{ event_form(none, url_for('calendar_add'), 'Add to calendar', day=day, whose=true) }}
+      <p class="note" style="margin-top:8px">Goes on the shared calendar, so it shows on both your phones within a minute.</p>
+    </div>
+  </details>
+</section>
+
+<p class="note">
+  {% if synced_at %}Read from iCloud {{ synced_at[11:16] }}.{% endif %}
+  Changes made on a phone show up here when the page is opened (and every 10 minutes). Grey entries
+  are ones the Social tab doesn't count as plans.
+</p>
+
+<script>
+  // Tapping a day, a bar, or saving a form reloads the page; put it back
+  // where it was rather than at the top (Alex: "I don't want it moving at
+  // all"). Kept per tab, and only for the very next load of this page.
+  (function () {
+    var key = "calendar-scroll";
+    try {
+      var y = sessionStorage.getItem(key);
+      if (y !== null) {
+        sessionStorage.removeItem(key);
+        if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+        window.scrollTo(0, parseInt(y, 10) || 0);
+      }
+    } catch (e) {}
+    function keep() { try { sessionStorage.setItem(key, String(window.scrollY)); } catch (e) {} }
+    document.querySelectorAll("a.cal-day, a.bar, .cal-views a").forEach(function (a) {
+      a.addEventListener("click", keep);
+    });
+    document.querySelectorAll("form").forEach(function (f) { f.addEventListener("submit", keep); });
+  })();
+</script>
+{% endblock %}

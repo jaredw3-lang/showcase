@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ recipe.title }}{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('recipe', recipe_id=recipe.id) }}">Cancel</a>
+{% endblock %}
+
+{% block content %}
+
+
+<form method="post" action="{{ url_for('edit_recipe', recipe_id=recipe.id) }}">
+
+  <div class="card">
+    <h2>Edit recipe</h2>
+    <label>Name
+      <input type="text" name="title" value="{{ recipe.title }}" required>
+    </label>
+    <div class="row">
+      <label>Serves
+        <input type="text" name="servings" value="{{ recipe.servings or '' }}">
+      </label>
+      <label>Takes
+        <input type="text" name="total_time" value="{{ recipe.total_time or '' }}">
+      </label>
+    </div>
+  </div>
+
+  {# One per line, matching the review screen. _lines() strips any bullet or
+     number typed at the start, so pasting from elsewhere doesn't need tidying. #}
+  <div class="card">
+    <h2>Ingredients</h2>
+    <textarea name="ingredients" rows="12"
+              placeholder="One per line">{{ recipe.ingredients | join('\n') }}</textarea>
+    <p class="hint">
+      One per line, in order. Changing these re-reads the quantities so the
+      recipe still adds up on a shopping list — that takes a moment on save.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Method</h2>
+    <textarea name="steps" rows="14"
+              placeholder="One step per line">{{ recipe.steps | join('\n') }}</textarea>
+    <p class="hint">One step per line.</p>
+  </div>
+
+  <div class="card">
+    <h2>Notes &amp; tags</h2>
+    <textarea name="notes" rows="4">{{ recipe.notes or '' }}</textarea>
+    {# get_recipe() hands tags back as a LIST (db._recipe splits on commas), so
+       this has to re-join them — rendering the list directly would put a Python
+       repr in the box and save `['bread']` as the tag string. #}
+    <label>Tags
+      <input type="text" name="tags" value="{{ recipe.tags | join(', ') }}"
+             placeholder="comma separated">
+    </label>
+  </div>
+
+  <button class="btn btn-primary" type="submit" style="width:100%">Save changes</button>
+</form>
+
+{% endblock %}

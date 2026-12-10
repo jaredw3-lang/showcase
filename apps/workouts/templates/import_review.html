@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Review import · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Review import</h1>
+<p class="lede">{{ r.summary }}{% if row.source %} <span class="small">({{ row.source }})</span>{% endif %}</p>
+{% if row.saved_at %}<div class="flash"><p>Already imported {{ row.saved_at|day }}.</p></div>{% endif %}
+<form method="post">
+{% if r.workouts %}<h2 class="sec">Workouts</h2>{% endif %}
+{% for w in r.workouts %}
+<details class="card pickcard" open>
+  <summary><label class="pick"><input type="checkbox" name="pick" value="workout:{{ loop.index0 }}" checked> <b>{{ w.name }}</b> <span class="chip">{{ w.code }}</span></label></summary>
+  <p class="muted small">{{ w.lede }}</p>
+  {% for b in w.blocks %}
+    <div class="block-title"><span>{{ b.name }}</span><span class="meta">{{ b.meta }}</span></div>
+    {% for e in b.exercises %}
+      <div class="ex {{ e.tag }}"><div class="ex-head"><span class="ex-name">{{ e.name }}{% if e.track != 'none' %} <span class="muted small">· logged</span>{% endif %}</span><span class="ex-dose">{{ e.dose }}</span></div>{% if e.name|muscles %}<div class="ex-muscles">{{ e.name|muscles }}</div>{% endif %}
+      {% if e.note %}<div class="ex-note">{{ e.note }}</div>{% endif %}</div>
+    {% endfor %}
+  {% endfor %}
+</details>
+{% endfor %}
+
+{% if r.pages %}<h2 class="sec">Reference pages</h2>{% endif %}
+{% for p in r.pages %}
+<details class="card pickcard">
+  <summary><label class="pick"><input type="checkbox" name="pick" value="page:{{ loop.index0 }}" checked> <b>{{ p.title }}</b></label></summary>
+  <article class="prose">{{ p.body|md }}</article>
+</details>
+{% endfor %}
+
+{% if r.learnings %}<h2 class="sec">Learnings</h2>{% endif %}
+{% for l in r.learnings %}
+<div class="card pickcard learn">
+  <label class="pick"><input type="checkbox" name="pick" value="learning:{{ loop.index0 }}" checked> <b>{{ l.title }}</b> <span class="muted small">{{ l.learned_on }}</span></label>
+  <ul>{% for b in l.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+</div>
+{% endfor %}
+
+{% if not (r.workouts or r.pages or r.learnings) %}<p class="muted">Found nothing new in that document.</p>
+{% elif not row.saved_at %}<button class="btn primary big wide">Import selected</button>{% endif %}
+</form>
+{% endblock %}

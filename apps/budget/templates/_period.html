@@ -1,0 +1,9 @@
+<div class="toggle">
+  <a href="{{ url_for(request.endpoint, view='week', cat=cat, kind=kind) }}" class="{{ 'on' if view == 'week' }}">Week</a>
+  <a href="{{ url_for(request.endpoint, view='month', cat=cat, kind=kind) }}" class="{{ 'on' if view == 'month' }}">Month</a>
+</div>
+<div class="period">
+  <a class="step" href="{{ url_for(request.endpoint, view=view, d=prev, cat=cat, kind=kind) }}" aria-label="Earlier">‹</a>
+  <span class="plabel">{{ label }}</span>
+  <a class="step" href="{{ url_for(request.endpoint, view=view, d=next, cat=cat, kind=kind) }}" aria-label="Later">›</a>
+</div>

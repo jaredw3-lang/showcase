@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block title %}{{ recipe.title }}{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  {# The star is FAVOURITES now, not want-to-make, and it is the only piece of
+     navigation left that you choose rather than the dish being it. The column is
+     still `want_to_make`, so nothing had to be migrated. #}
+  <form method="post" action="{{ url_for('toggle_want', recipe_id=recipe.id) }}"
+        style="display:inline">
+    <button class="want {{ 'on' if recipe.want_to_make }}" type="submit"
+            title="{{ 'A favorite' if recipe.want_to_make else 'Make this a favorite' }}"
+            aria-label="Toggle favorite">{{ '★' if recipe.want_to_make else '☆' }}</button>
+  </form>
+  {% if share_targets %}<a class="btn btn-quiet btn-sm" href="#share">Send</a>{% endif %}
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('edit_recipe', recipe_id=recipe.id) }}">Edit</a>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">← Library</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>{{ recipe.title }}</h1>
+  <div class="source">
+    {% if parent %}Variation of <a href="{{ url_for('recipe', recipe_id=parent.id) }}">{{ parent.title }}</a> · {% endif %}
+    {{ recipe | source_line }}
+    {% if recipe.source_url %}
+      · <a href="{{ recipe.source_url }}" target="_blank" rel="noopener">open</a>
+    {% endif %}
+  </div>
+  {# Discarded cooks are still listed below, but they are not times you made this. #}
+  {% set real_cooks = cooks | rejectattr('abandoned_at') | list %}
+  <div class="meta">
+    {% if recipe.servings %}<span>Serves {{ recipe.servings }}</span>{% endif %}
+    {% if recipe.total_time %}<span>{{ recipe.total_time }}</span>{% endif %}
+    {% if real_cooks %}<span>Cooked {{ real_cooks | length }}×</span>{% endif %}
+  </div>
+
+  {# Calories. A published figure and a model's estimate are different kinds of
+     claim, so they never look the same: the estimate carries a ~ and says so.
+     `data-estimate-url` tells the page to fetch one after render when there is
+     nothing yet or the ingredients have moved on — never during the render,
+     which would put a model call in front of every recipe view. #}
+  {# Two conditions here are load-bearing and were both wrong:
+
+     `calories_at` rather than `calories_per_serving` — a recipe whose yield
+     doesn't parse ("Makes 1 cup") stores a total but no per-serving figure, so
+     keying on per_serving meant it re-estimated on EVERY page view: a model
+     call each time, a slightly different number each time. That is what "the
+     calorie count keeps changing" looks like from the outside.
+
+     `!= 'manual'` — a figure you typed is never auto-overwritten. Editing an
+     ingredient marks it stale, and without this the page immediately replaced
+     your number with a guess. It is shown as stale instead; retype it or use
+     the calories form when you want it changed. #}
+  <div class="calories{{ ' stale' if recipe.calories_stale }}"
+       {% if recipe.ingredients and recipe.calories_source != 'manual'
+             and (not recipe.calories_at or recipe.calories_stale) %}
+         data-estimate-url="{{ url_for('estimate_calories', recipe_id=recipe.id) }}"
+       {% endif %}>
+    {% if recipe.calories_per_serving %}
+      <span class="kcal">
+        {#- Only an ESTIMATE gets the tilde. A published figure and one he
+            typed himself are both stated facts. -#}
+        {%- if recipe.calories_source == 'estimated' %}~{% endif -%}
+        {{ recipe.calories_per_serving }}</span>
+      <span class="per">cal per serving</span>
+      <span class="whence">
+        {%- if recipe.calories_stale and recipe.calories_source == 'manual' %}ingredients changed since you set this
+        {%- elif recipe.calories_stale %}ingredients changed — recalculating…
+        {%- elif recipe.calories_source == 'site' %}as published
+        {%- elif recipe.calories_source == 'manual' %}yours
+        {%- else %}estimated{% endif -%}
+      </span>
+    {% elif recipe.calories_total %}
+      {# A total with no per-serving figure means the yield didn't parse. Showing
+         the total beats showing nothing and re-asking forever. #}
+      <span class="kcal">
+        {%- if recipe.calories_source == 'estimated' %}~{% endif -%}
+        {{ recipe.calories_total }}</span>
+      <span class="per">cal in total</span>
+      <span class="whence">yield isn’t a serving count</span>
+    {% elif recipe.ingredients %}
+      <span class="whence working">working out calories…</span>
+    {% endif %}
+  </div>
+  {# Saturated fat, the number that matters for LDL cholesterol. Same rules
+     as calories above: an estimate carries a ~, a typed figure is never
+     overwritten, and the estimate is fetched after render. Shown against a
+     13g day (AHA guidance for lowering LDL); half a day or more is flagged. #}
+  {% set sf = recipe.satfat_per_serving %}
+  <div class="satfat{{ ' stale' if recipe.satfat_stale }}{{ ' high' if sf is not none and sf >= satfat_high }}"
+       {% if recipe.ingredients and recipe.satfat_source != 'manual'
+             and (not recipe.satfat_at or recipe.satfat_stale) %}
+         data-estimate-url="{{ url_for('estimate_satfat', recipe_id=recipe.id) }}"
+       {% endif %}>
+    {% if sf is not none %}
+      <span class="sfg">
+        {%- if recipe.satfat_source == 'estimated' %}~{% endif -%}
+        {{ '%g' % sf }}g</span>
+      <span class="per">saturated fat per serving · {{ (100 * sf / satfat_daily) | round | int }}% of a {{ satfat_daily }}g day</span>
+      <span class="whence">
+        {%- if recipe.satfat_stale and recipe.satfat_source == 'manual' %}ingredients changed since you set this
+        {%- elif recipe.satfat_stale %}ingredients changed — recalculating…
+        {%- elif recipe.satfat_source == 'site' %}as published
+        {%- elif recipe.satfat_source == 'manual' %}yours
+        {%- else %}estimated{% endif -%}
+      </span>
+      {% if recipe.satfat_notes and recipe.satfat_source == 'estimated' %}
+        <p class="hint calnote">{{ recipe.satfat_notes }}</p>
+      {% endif %}
+    {% elif recipe.ingredients %}
+      <span class="whence working">working out saturated fat…</span>
+    {% endif %}
+  </div>
+  {% if recipe.tags %}
+    <div class="meta" style="margin-top:8px">
+      {% for t in recipe.tags %}<span class="pill">{{ t }}</span>{% endfor %}
+    </div>
+  {% endif %}
+
+  {# Which tab this lives under, plus whether it counts as a veggie dinner.
+     `data-autosave` used to sit on this form and nothing ever implemented it —
+     the Save button is what actually submits, and dropping it in an earlier
+     rewrite left the picker unsubmittable. #}
+  <form method="post" action="{{ url_for('categorize_recipe', recipe_id=recipe.id) }}"
+        class="mealpick">
+    <select name="meal_type" aria-label="Kind of dish">
+      <option value="">Unfiled</option>
+      {% for key, label in meals %}
+        <option value="{{ key }}" {{ 'selected' if recipe.meal_type == key }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <label class="veggiepick" title="A meatless dish you'd eat as dinner">
+      <input type="checkbox" name="veggie_meal" value="1"
+             {{ 'checked' if recipe.veggie_meal }}> 🥬 Veggie meal
+    </label>
+    <button class="btn btn-quiet btn-sm" type="submit">Save</button>
+  </form>
+
+  {# The override. An estimate is only ever a starting point, and a figure he's
+     actually weighed or read off a packet should beat one forever. #}
+  <details class="calfix">
+    <summary class="hint">Set the calories or saturated fat yourself</summary>
+    <form method="post" action="{{ url_for('set_calories_manual', recipe_id=recipe.id) }}"
+          class="row" style="margin-top:10px; align-items:flex-end">
+      <div class="field" style="margin:0">
+        <label for="percal">Calories per serving</label>
+        <input type="number" id="percal" name="per_serving" min="1" max="5000"
+               value="{{ recipe.calories_per_serving or '' }}" placeholder="e.g. 520">
+      </div>
+      <button class="btn btn-quiet btn-sm" type="submit">Save</button>
+    </form>
+    <p class="hint">Leave it empty and save to clear the figure entirely.</p>
+    <form method="post" action="{{ url_for('set_satfat_manual', recipe_id=recipe.id) }}"
+          class="row" style="margin-top:10px; align-items:flex-end">
+      <div class="field" style="margin:0">
+        <label for="persf">Saturated fat per serving (g)</label>
+        <input type="number" id="persf" name="per_serving" min="0" max="150" step="0.1"
+               value="{{ recipe.satfat_per_serving if recipe.satfat_per_serving is not none else '' }}" placeholder="e.g. 4.5">
+      </div>
+      <button class="btn btn-quiet btn-sm" type="submit">Save</button>
+    </form>
+  </details>
+</div>
+
+<form method="post" action="{{ url_for('start_cook', recipe_id=recipe.id) }}"
+      style="margin-bottom:18px">
+  <button class="btn btn-primary" type="submit" style="width:100%">
+    {{ 'Resume cooking' if open_cook else 'Cook this' }}
+  </button>
+</form>
+
+{% if recipe.ingredients %}
+  <div class="card">
+    <h2>Ingredients{% if amendments %} · as I make it{% endif %}</h2>
+    <ul class="ingredients">
+      {% for i in recipe.ingredients %}<li>{{ i }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if recipe.steps %}
+  <div class="card">
+    <h2>Method{% if amendments %} · as I make it{% endif %}</h2>
+    <ol class="steps">
+      {% for s in recipe.steps %}<li>{{ s }}</li>{% endfor %}
+    </ol>
+  </div>
+{% endif %}
+
+{# A TOP-LEVEL card, deliberately not inside a <details>: this was first written
+   nested in "Make a variation" and was invisible behind a collapsed disclosure
+   triangle. Sits after the method because you read a recipe before deciding to
+   pass it on, and the topbar Send link jumps straight here.
+   Rendered only when other instances are configured, so a laptop or a solo
+   install shows nothing rather than a button that errors. #}
+{% if share_targets %}
+  <div class="card" id="share">
+    <h2>Share this recipe</h2>
+    {# One button PER PERSON, not a dropdown plus a Send button. A select
+       pre-selects its first option, so tapping Send fired at whoever happened to
+       be first before you had chosen anyone — choosing and sending have to be
+       the same action, or the default gets sent by accident. #}
+    <form method="post" action="{{ url_for('share_recipe', recipe_id=recipe.id) }}">
+      {% for t in share_targets %}
+        <button class="btn btn-primary" type="submit" name="to" value="{{ t.name }}"
+                style="width:100%; margin-bottom:8px">Send to {{ t.name }}</button>
+      {% endfor %}
+    </form>
+    <p class="hint">
+      Sends a copy as it reads now. Their copy is theirs from that moment — your
+      later changes don't follow it, and theirs don't come back. Your cook
+      history and notes stay here.
+    </p>
+  </div>
+{% endif %}
+
+{# The page this came off. Closed by default and lazily loaded: the typed recipe
+   above is what you cook from, and a cookbook photo is half a megabyte you
+   shouldn't pay for at the stove unless you actually want to check the original. #}
+{% set pages = media | selectattr('kind', 'equalto', 'source_page') | list %}
+{% if pages %}
+  <details class="card">
+    <summary><h2 style="display:inline">
+      Original {{ 'page' if pages | length == 1 else 'pages' }} · {{ pages | length }}
+    </h2></summary>
+    {# data-full opens the in-page viewer. It is NOT a link that navigates: a
+       home-screen PWA has no browser chrome, so sending you to a raw image URL
+       leaves you on a page with no way back. #}
+    <div class="gallery source-pages">
+      {% for m in pages %}
+        <img src="{{ url_for('media_file', key=m.storage_key) }}"
+             data-full="{{ url_for('media_file', key=m.storage_key) }}"
+             alt="{{ m.caption or 'Source page' }}" loading="lazy" decoding="async">
+      {% endfor %}
+    </div>
+    <p class="hint">Tap to enlarge.</p>
+  </details>
+{% endif %}
+
+{% if cooks %}
+  <div class="card">
+    <h2>Cook history</h2>
+    {% for c in cooks %}
+      <div class="cook-entry {{ 'abandoned' if c.abandoned_at }}">
+        <div class="when">
+          {{ c.cooked_at | day }}
+          {% if c.rating %}<span class="stars">{{ "★" * c.rating }}</span>{% endif %}
+          {% if c.abandoned_at %}<span class="pill">discarded</span>
+          {% elif not c.finished %}<span class="pill">in progress</span>{% endif %}
+        </div>
+        {% if c.verdict %}<div class="verdict">{{ c.verdict }}</div>{% endif %}
+        {% if c.question_count %}
+          <div class="meta">{{ c.question_count }} question{{ '' if c.question_count == 1 else 's' }} asked</div>
+        {% endif %}
+        {% if c.adjustments %}
+          <ul>{% for a in c.adjustments %}
+            <li>{{ a.text }}{% if a.status != 'confirmed' %}
+              <span class="muted">({{ a.status }})</span>{% endif %}</li>
+          {% endfor %}</ul>
+        {% endif %}
+        {% if c.media %}
+          <div class="gallery">
+            {% for m in c.media %}
+              <img src="{{ url_for('media_file', key=m.storage_key) }}" alt="{{ m.caption or '' }}">
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{# The amendment history. The recipe above is the current law; this is the
+   record of how it got there, and the way to undo any of it. #}
+{% if amendments %}
+  <details class="card">
+    <summary><h2 style="display:inline">Changes I've made ({{ amendments | length }})</h2></summary>
+    <ul class="adj-list" style="margin-top:12px">
+      {% for a in amendments %}
+        <li>
+          <span class="adj-kind">{{ a.kind }}</span>
+          <span>
+            {{ a.text }}
+            {% if a.before %}<span class="was">was: {{ a.before }}</span>{% endif %}
+            <span class="for">
+              {{ a.created_at | day }}{% if a.source == 'cook_chat' %} · from a cook{% elif a.source == 'conversation_import' %} · imported{% endif %}
+              {%- if not a.applied_at %} · note only{% endif %}
+            </span>
+          </span>
+          <form method="post" action="{{ url_for('delete_adjustment', adjustment_id=a.id) }}">
+            <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
+            <button class="btn btn-quiet btn-sm" type="submit"
+                    title="Undo this change">↩</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="hint">Undoing one puts the previous wording back.</p>
+  </details>
+{% endif %}
+
+<details class="card">
+  <summary><h2 style="display:inline">Change the recipe</h2></summary>
+  <form method="post" action="{{ url_for('add_adjustment', recipe_id=recipe.id) }}"
+        style="margin-top:12px">
+    <div class="field">
+      <label for="adjtext">What changed</label>
+      <input type="text" id="adjtext" name="text" required
+             placeholder="Pecorino instead of parmesan">
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="adjkind">Kind</label>
+        <select id="adjkind" name="kind">
+          {% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <details style="margin-bottom:14px">
+      <summary class="hint">Swap an ingredient (so the shopping list follows)</summary>
+      <div class="row" style="margin-top:10px">
+        <input type="text" name="removes" placeholder="no longer buying…">
+        <input type="text" name="adds_item" placeholder="buying instead…">
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" name="adds_qty" placeholder="qty">
+        <input type="text" name="adds_unit" placeholder="unit">
+        <select name="adds_category">
+          {% for c in ['produce','dairy','meat','seafood','pantry','spices','bakery','frozen','other'] %}
+            <option value="{{ c }}">{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <p class="hint">Leave the first blank to just add something.</p>
+    </details>
+
+    {% if recipe.steps %}
+      <details style="margin-bottom:14px">
+        <summary class="hint">Rewrite a step</summary>
+        <div class="row" style="margin-top:10px">
+          <select name="step_index" style="flex:0 0 30%">
+            {% for s in recipe.steps %}<option value="{{ loop.index }}">Step {{ loop.index }}</option>{% endfor %}
+          </select>
+          <input type="text" name="step_revision" placeholder="the step, rewritten">
+        </div>
+      </details>
+    {% endif %}
+
+    <button class="btn btn-primary" type="submit" style="width:100%">Update the recipe</button>
+  </form>
+</details>
+
+<details class="card">
+  <summary><h2 style="display:inline">Make a variation</h2></summary>
+  <form method="post" action="{{ url_for('fork_recipe', recipe_id=recipe.id) }}"
+        style="margin-top:12px">
+    <div class="row">
+      <input type="text" name="title" placeholder="Spicy {{ recipe.title }}" required>
+      <button class="btn btn-primary" type="submit" style="flex:0 0 auto">Fork</button>
+    </div>
+    <p class="hint">
+      Copies the recipe and what you've learned about it into a new dish you can
+      change freely. The cook history stays with the original — those cooks
+      happened to it, not to the variation.
+    </p>
+  </form>
+</details>
+
+<form method="post" action="{{ url_for('delete_recipe', recipe_id=recipe.id) }}"
+      onsubmit="return confirm('Delete {{ recipe.title }} and its whole cook history?')">
+  <button class="btn btn-danger btn-sm" type="submit">Delete recipe</button>
+</form>
+
+{% endblock %}

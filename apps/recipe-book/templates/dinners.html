@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Dinners{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">← Library</a>
+{% endblock %}
+
+{% block content %}
+{# Read-only. The Telegram bot logs dinners (agent.py dinner add), and marking a
+   recipe cooked logs it automatically. Every figure is per person. #}
+<div class="recipe-head">
+  <h1>Dinners</h1>
+  <div class="source">Week of {{ monday.strftime('%b %-d') }} · saturated fat per person</div>
+</div>
+
+<div class="weeknav">
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('dinners', week=prev.isoformat()) }}">← Earlier</a>
+  {% if not is_current %}
+    <a class="btn btn-quiet btn-sm" href="{{ url_for('dinners', week=next.isoformat()) }}">Later →</a>
+  {% endif %}
+</div>
+
+<div class="card tally">
+  <div><span class="big">{{ week.logged }}</span><span class="hint"> of 7 dinners logged</span></div>
+  {% if week.avg is not none %}
+    <div><span class="big{{ ' high' if week.avg >= satfat_high }}">{{ '%g' % week.avg }}g</span>
+      <span class="hint"> sat fat per dinner, on average</span></div>
+    <div><span class="big">{{ week.high }}</span>
+      <span class="hint"> dinner{{ '' if week.high == 1 else 's' }} at {{ '%g' % satfat_high }}g or more (half a {{ satfat_daily }}g day)</span></div>
+  {% endif %}
+</div>
+
+<div class="dinner-days">
+  {% for d in days %}
+    <div class="dinner-day{{ ' empty' if not d['items'] }}">
+      <div class="dday">{{ d.date.strftime('%a %-d') }}</div>
+      <div class="ddishes">
+        {% if d['items'] %}
+          {% for i in d['items'] %}
+            <div class="ddish">
+              {% if i.source == 'none' %}<span class="hint">no dinner at home{% if i.text %} · {{ i.text }}{% endif %}</span>
+              {% elif i.recipe_id %}<a href="{{ url_for('recipe', recipe_id=i.recipe_id) }}">{{ i.recipe_title }}</a>
+              {% else %}{{ i.text or '(deleted recipe)' }}{% endif %}
+              {% if i.portion != 1 %}<span class="hint"> × {{ '%g' % i.portion }}</span>{% endif %}
+              {% if i.leftovers %}<span class="pill">leftovers</span>{% endif %}
+              {% if i.source == 'out' %}<span class="pill">out</span>{% endif %}
+            </div>
+          {% endfor %}
+        {% elif d.future %}
+          <span class="hint">—</span>
+        {% else %}
+          <span class="hint">not logged</span>
+        {% endif %}
+      </div>
+      <div class="dfat{{ ' high' if d.satfat is not none and d.satfat >= satfat_high }}">
+        {% if d.satfat is not none %}{{ '≥' if d.partial }}{{ '%g' % d.satfat }}g{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+{% if weeks %}
+  <h2 class="section">Recent weeks</h2>
+  <div class="dinner-days">
+    {% for w in weeks %}
+      <a class="dinner-day" href="{{ url_for('dinners', week=w.monday.isoformat()) }}">
+        <div class="dday">{{ w.monday.strftime('%b %-d') }}</div>
+        <div class="ddishes">{{ w.nights }} dinner{{ '' if w.nights == 1 else 's' }} logged</div>
+        <div class="dfat{{ ' high' if w.avg is not none and w.avg >= satfat_high }}">
+          {% if w.avg is not none %}{{ '%g' % w.avg }}g avg{% endif %}</div>
+      </a>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% if top %}
+  <h2 class="section">Most eaten, last 8 weeks</h2>
+  <div class="dinner-days">
+    {% for (rid, name), n in top %}
+      <div class="dinner-day">
+        <div class="dday"></div>
+        <div class="ddishes">{% if rid %}<a href="{{ url_for('recipe', recipe_id=rid) }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</div>
+        <div class="dfat">{{ n }}×</div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<p class="hint" style="margin-top:18px">Tell the Telegram bot what you had and it logs it here.
+  Marking a recipe cooked logs that night's dinner automatically.</p>
+{% endblock %}

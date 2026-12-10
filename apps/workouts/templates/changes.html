@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Changes · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Program changes</h1>
+{% if suggested or learnings %}
+<h2 class="sec">Waiting for you</h2>
+{% set changes = suggested %}{% include "_review.html" %}
+{% else %}<p class="muted">Nothing waiting for review.</p>{% endif %}
+
+<h2 class="sec">History</h2>
+<p class="muted small">Every amendment to the program, newest first.</p>
+{% for c in done %}
+<div class="card hist {{ c.status }}">
+  <div class="what">{{ c.what }}</div>
+  <p>{{ c.text }} <span class="muted small">· {{ c.created_at|day }} · {{ c.source }}</span></p>
+  {% if c.status == 'confirmed' and c.applied_before %}
+  <form method="post" action="{{ url_for('change_action', change_id=c.id, action='revert') }}" data-confirm="Undo this change to the program?"><button class="btn ghost sm">Revert</button></form>
+  {% elif c.status == 'reverted' %}<span class="muted small">reverted</span>{% endif %}
+</div>
+{% else %}<p class="muted">No changes yet — the program is exactly as seeded.</p>{% endfor %}
+{% endblock %}

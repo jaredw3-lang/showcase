@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Imported</h1>
+<div class="card list">
+  {% for r in results %}
+    <div class="txrow">
+      <span class="tdesc">{{ r.file }}</span>
+      {% if r.error %}
+        <span class="tmeta err">{{ r.error }}</span>
+      {% else %}
+        <span class="tamt">{{ r.added }} new</span>
+        <span class="tmeta muted small">{{ 'Credit card' if r.kind == 'card' else 'Checking' }}{% if r.first %} · {{ r.first|day }} – {{ r.last|day }}{% endif %}{% if r.skipped %} · {{ r.skipped }} already here{% endif %}</span>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+<a class="btn primary wide" href="{{ url_for('home', d=newest) if newest else url_for('home') }}">See spending</a>
+<a class="btn ghost" href="{{ url_for('import_view') }}">Import more</a>
+{% endblock %}

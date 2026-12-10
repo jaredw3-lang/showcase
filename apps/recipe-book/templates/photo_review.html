@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Check the recipe{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('add') }}">Start over</a>
+{% endblock %}
+
+{% block content %}
+
+<div class="recipe-head">
+  <h1>{{ 'Check this recipe' if from_url else 'Check this against the page' }}</h1>
+  <div class="source">
+    {% if how %}Read from <b>{{ how }}</b>. {% endif %}Nothing is saved until you
+    press save. Everything here is editable.
+  </div>
+</div>
+
+{# What the model couldn't read, said plainly. Better a flagged gap than a
+   confident guess that gets followed months from now. #}
+{% if result.unreadable %}
+  <div class="card warn">
+    <h2>Couldn't read these</h2>
+    <ul style="margin:0; padding-left:18px">
+      {% for u in result.unreadable %}<li>{{ u }}</li>{% endfor %}
+    </ul>
+    <p class="hint">Check them against the photo below and fix them here.</p>
+  </div>
+{% endif %}
+
+{% if media %}
+  <div class="card">
+    <h2>The page{{ 's' if media | length > 1 }}</h2>
+    <div class="gallery pages">
+      {% for m in media %}
+        {# In-page viewer, not a link — see the photo viewer note in app.js. #}
+        <img src="{{ url_for('media_file', key=m.storage_key) }}"
+             data-full="{{ url_for('media_file', key=m.storage_key) }}"
+             alt="Page {{ loop.index }}">
+      {% endfor %}
+    </div>
+    <p class="hint">Tap to enlarge. These stay attached to the recipe.</p>
+  </div>
+{% endif %}
+
+<form method="post" action="{{ url_for('add_photo_save') }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  {% for m in media_ids %}<input type="hidden" name="media_id" value="{{ m }}">{% endfor %}
+  {% if from_url %}<input type="hidden" name="source_url" value="{{ from_url }}">{% endif %}
+
+  <div class="card">
+    <h2>The dish</h2>
+    <div class="field">
+      <label for="title">Name</label>
+      <input type="text" id="title" name="title" value="{{ result.title }}" required>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="servings">Serves</label>
+        <input type="text" id="servings" name="servings" value="{{ result.servings }}">
+      </div>
+      <div class="field">
+        <label for="total_time">Time</label>
+        <input type="text" id="total_time" name="total_time" value="{{ result.total_time }}">
+      </div>
+    </div>
+    <div class="field">
+      <label for="tags">Tags</label>
+      <input type="text" id="tags" name="tags" value="{{ result.tags | join(', ') }}">
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Where it came from</h2>
+    <div class="field">
+      <label for="source_type">Source</label>
+      <select id="source_type" name="source_type">
+        <option value="book" {{ '' if from_url else 'selected' }}>Cookbook</option>
+        <option value="card">Recipe card / handwritten</option>
+        <option value="screenshot">Screenshot</option>
+        <option value="url" {{ 'selected' if from_url }}>Website</option>
+        <option value="original">My own</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="source_name">Book or site</label>
+        <input type="text" id="source_name" name="source_name" value="{{ result.source_name }}"
+               placeholder="Left blank if it wasn't on the page">
+      </div>
+      <div class="field">
+        <label for="source_detail">Page or author</label>
+        <input type="text" id="source_detail" name="source_detail" value="{{ result.source_detail }}">
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Recipe</h2>
+    <div class="field">
+      <label for="ingredients">Ingredients ({{ result.ingredients | length }})</label>
+      <textarea id="ingredients" name="ingredients"
+                rows="{{ [result.ingredients | length + 1, 4] | max }}">{{ result.ingredients | join('\n') }}</textarea>
+      {% if result.ingredients_structured %}
+        <p class="hint">
+          Quantities were parsed for the shopping list. Adding or removing a line
+          here drops that parsing — the recipe still saves fine.
+        </p>
+      {% endif %}
+    </div>
+    <div class="field">
+      <label for="steps">Steps ({{ result.steps | length }})</label>
+      <textarea id="steps" name="steps"
+                rows="{{ [result.steps | length + 1, 5] | max }}">{{ result.steps | join('\n') }}</textarea>
+    </div>
+    <div class="field">
+      <label for="notes">Notes from the book</label>
+      <textarea id="notes" name="notes" rows="3">{{ result.notes }}</textarea>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" type="submit" style="width:100%">Save to the book</button>
+</form>
+
+{% endblock %}

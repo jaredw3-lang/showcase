@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}To check · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>To check</h1>
+<p class="muted">After each sync, the app looks for bills you may have paid for a group and charges that don't look like your usual. Answer each once and it's gone for good. New ones also come to you on Telegram.</p>
+
+<h2 class="sec">Venmo for it?</h2>
+{% if split %}
+  <div class="card list">
+    {% for t in split %}
+      <div class="flag">
+        {% include "_txrow.html" %}
+        <div class="flagfoot">
+          <span class="small">{{ t.reason }}{% if t.paid %} <span class="muted">· {{ t.paid }}</span>{% endif %}</span>
+          <form method="post"><input type="hidden" name="id" value="{{ t.flag_id }}">
+            <button class="btn sm" name="status" value="requested">Requested</button>
+            <button class="btn sm ghost" name="status" value="not_shared">Not shared</button>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="muted">Nothing that looks like a group bill.</p>
+{% endif %}
+
+<h2 class="sec">Odd charges</h2>
+{% if odd %}
+  <div class="card list">
+    {% for t in odd %}
+      <div class="flag">
+        {% include "_txrow.html" %}
+        <div class="flagfoot">
+          <span class="small">{{ t.reason }}</span>
+          <form method="post"><input type="hidden" name="id" value="{{ t.flag_id }}">
+            <button class="btn sm ghost" name="status" value="fine">Looks fine</button>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="muted">Nothing odd.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Say it{% endblock %}
+{% block heading %}Get it out of your head{% endblock %}
+{% block subheading %}
+  <div class="sub">Everything at once. It gets sorted out afterwards.</div>
+{% endblock %}
+
+{% block content %}
+
+{# What it made goes ABOVE the box, because the first thing you want after
+   talking is proof it heard you — and because a misread date is only cheap to
+   fix in the seconds after you said it. #}
+{% if made %}
+<section>
+  <h2>{{ made|length }} thing{{ '' if made|length == 1 else 's' }} on the list</h2>
+  <div class="card">
+    {% for item in made %}
+      <div class="item">
+        <div class="body">
+          <a class="title" href="{{ url_for('task_detail', task_id=item.id) }}">{{ item.cap.title }}</a>
+          <div class="meta">
+            <span>{{ item.cap.describe() }}</span>
+            {% if item.cap.duplicate_of %}<span class="warn">already had this</span>{% endif %}
+          </div>
+          {% for g in item.cap.guessed %}<div class="meta warn-soft">{{ g }}</div>{% endfor %}
+          {% if item.cap.unresolved and not item.cap.due_date %}
+            <div class="meta warn-soft">
+              couldn't read a day out of
+              {% for w in item.cap.unresolved %}“{{ w }}”{% if not loop.last %}, {% endif %}{% endfor %}
+            </div>
+          {% endif %}
+          {% if item.cap.project_hint %}
+            <div class="meta warn-soft">{{ item.cap.project_hint }} —
+              <a href="{{ url_for('task_detail', task_id=item.id) }}#steps">give it a first step</a>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+  <p class="note" style="margin:8px 2px">
+    Tap any of them to fix a day, a deadline or the wording.
+    <a href="{{ url_for('today') }}">Back to today →</a>
+  </p>
+</section>
+{% endif %}
+
+<section>
+  <form method="post" class="addform">
+    <textarea name="text" rows="8" autofocus required
+              autocapitalize="sentences"
+              placeholder="Tap the microphone on your keyboard and just talk.&#10;&#10;“I need to call the vet on Friday, pay the water bill by the 20th, and I should really sort out the car insurance.”"></textarea>
+    <div style="margin-top:10px">
+      <button class="primary" type="submit">Get it out of my head</button>
+    </div>
+  </form>
+  <p class="note" style="margin-top:10px">
+    Say as many things as you like in one go — they get split into separate
+    tasks. A bare day is when you'll <b>do</b> it; say <b>by</b> to make it a
+    hard deadline. Nothing here is held for review: you said it, so it's yours.
+  </p>
+</section>
+
+{# The Shortcut's token lives here rather than only in .env, because setting up
+   a thing you use from your phone should not need an SSH session to a droplet.
+   Behind the login, which is the same trust boundary as the task list itself. #}
+<section>
+  <details class="fold">
+    <summary>Set up “Hey Siri” on your phone</summary>
+    <div class="card pad">
+      <p class="note">Four actions in the Shortcuts app. Create the shortcut
+        <b>first</b> (+ at the top right), then search for actions inside it.</p>
+
+      <ol class="steps">
+        <li><b>Dictate Text</b> — Stop Listening: <i>After Pause</i></li>
+        <li><b>Get Contents of URL</b>, then tap <i>Show More</i>:
+          <div class="kv"><span>URL</span><code>{{ request.url_root }}api/capture</code></div>
+          <div class="kv"><span>Method</span><code>POST</code></div>
+          <div class="kv"><span>Header key</span><code>X-Capture-Token</code></div>
+          <div class="kv"><span>Header value</span><code class="token">{{ token }}</code></div>
+          <div class="kv"><span>Body</span><code>JSON</code>, one Text field named
+            <code>text</code>, set to the <b>Dictated Text</b> variable</div>
+        </li>
+        <li><b>Get Dictionary Value</b> — key <code>spoken</code></li>
+        <li><b>Speak Text</b> — the Dictionary Value</li>
+      </ol>
+
+      <p class="note">Name it something Siri doesn't already own —
+        <b>Chief of Staff</b> works, <i>“add to my list”</i> gets grabbed by
+        Reminders. Better still, bind it to <b>Back Tap</b>:
+        Settings → Accessibility → Touch → Back Tap → Double Tap.</p>
+
+      <p class="note">That token is the whole key to this endpoint. It can only
+        <b>add</b> tasks — it can't read your list, calendar or email — but
+        treat it like a password anyway.</p>
+    </div>
+  </details>
+  <details class="fold">
+    <summary>Talk to Claude with the Action Button</summary>
+    <div class="card pad">
+      <p class="note">Press the Action Button, talk, and what you said goes to
+        the Telegram bot as if you'd typed it. The answer comes in Telegram.
+        Make a new shortcut (+ at the top right) and add these actions.</p>
+
+      <ol class="steps">
+        <li><b>Dictate Text</b> — Stop Listening: <i>After Pause</i></li>
+        <li><b>Get Contents of URL</b>, then tap <i>Show More</i>:
+          <div class="kv"><span>URL</span><code>{{ request.url_root }}api/voice</code></div>
+          <div class="kv"><span>Method</span><code>POST</code></div>
+          <div class="kv"><span>Header key</span><code>X-Voice-Token</code></div>
+          <div class="kv"><span>Header value</span><code class="token">{{ voice_token }}</code></div>
+          <div class="kv"><span>Body</span><code>JSON</code>, one Text field named
+            <code>text</code>, set to the <b>Dictated Text</b> variable</div>
+        </li>
+        <li><b>Get Dictionary Value</b> — key <code>spoken</code></li>
+        <li><b>If</b> Dictionary Value <i>has any value</i> → <b>Speak Text</b>
+          the Dictionary Value. It stays quiet when it worked and only speaks
+          up if something went wrong.</li>
+      </ol>
+
+      <p class="note">Name it <b>Ask Claude</b>. Then Settings → Action Button →
+        swipe to <b>Shortcut</b> → choose <b>Ask Claude</b>. Tailscale has to be
+        on, the same as for this app.</p>
+
+      <p class="note">This key is bigger than the one above: it talks to a
+        Claude that can run things on the Mac. Treat it like a password.</p>
+    </div>
+  </details>
+</section>
+
+{% endblock %}

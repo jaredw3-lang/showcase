@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Import · {{ app_name }}{% endblock %}
+{% block content %}
+<a class="small" href="{{ url_for('notes') }}">← Notes</a>
+<h1>Import a doc</h1>
+<p class="lede">Bring in a Claude artifact or a Project file. Download it (or copy its text), then drop it here. It gets sorted into <b>reference pages</b>, <b>workouts</b> you can start and log, and <b>learnings</b> — you pick what to keep on the next screen.</p>
+<form method="post" enctype="multipart/form-data" class="card edit" id="import-form">
+  <label>File <span class="muted small">(.md, .html, .txt)</span>
+    <input type="file" name="file" accept=".md,.markdown,.html,.htm,.txt,text/*"></label>
+  <label>…or paste it <textarea name="text" rows="10" placeholder="Paste markdown or text"></textarea></label>
+  <button class="btn primary">Read it</button>
+  <p class="muted small import-wait" hidden>Reading — this takes 20–60 seconds for a long doc…</p>
+</form>
+{% endblock %}

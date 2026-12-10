@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% from "_ask_box.html" import ask_box with context %}
+{% block title %}Travel{% endblock %}
+{% block heading %}Travel{% endblock %}
+{% block subheading %}
+  <div class="sub">Trips and what's booked for them, filled in from your booking emails every evening at 5pm.</div>
+{% endblock %}
+
+{% macro when_away(v) -%}
+  {%- if v.days_away is none -%}
+  {%- elif v.days_away < 0 -%}away now
+  {%- elif v.days_away == 0 -%}today
+  {%- elif v.days_away == 1 -%}tomorrow
+  {%- else -%}in {{ v.days_away }} days{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+
+<section>
+  <h2>Coming up <span class="n">{{ upcoming|length }}</span></h2>
+  {% for v in upcoming %}
+    <a class="card trip-card" href="{{ url_for('trip_detail', trip_id=v.trip.id) }}">
+      <div class="trip-head">
+        <span class="title">{{ v.trip.name }}</span>
+        <span class="trip-when">{{ when_away(v) }}</span>
+      </div>
+      <div class="meta">{{ T.date_range(v.start, v.end) }}</div>
+      <ul class="checklist">
+        {% for label, ok, text in v.checklist %}
+          <li class="{{ 'ok' if ok else ('na' if ok is none else 'gap') }}">
+            <span class="mark">{{ '✓' if ok else ('–' if ok is none else '!') }}</span>
+            <span><b>{{ label }}</b> {{ text }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </a>
+  {% else %}
+    <div class="card"><div class="empty">No upcoming trips. Booking confirmations that arrive by email show up here on their own.</div></div>
+  {% endfor %}
+</section>
+
+{% if packing %}
+<section id="packing">
+  {% set ns = namespace(left=0) %}{% for section, rows in packing %}{% for r in rows if not r.packed %}{% set ns.left = ns.left + 1 %}{% endfor %}{% endfor %}
+  <h2>Packing list <span class="n">{{ ns.left }} to pack</span></h2>
+  <div class="card pack">
+    {% for section, rows in packing %}
+      <div class="pack-section">{{ section }}</div>
+      {% for r in rows %}
+        <form method="post" action="{{ url_for('packing_toggle', item_id=r.id) }}" class="pack-row{{ ' packed' if r.packed }}" data-pack>
+          <input type="hidden" name="packed" value="{{ 0 if r.packed else 1 }}">
+          <button type="submit" class="pack-tick" aria-pressed="{{ 'true' if r.packed else 'false' }}">
+            <span class="box">{{ '✓' if r.packed }}</span><span class="label">{{ r.label }}</span>
+          </button>
+        </form>
+      {% endfor %}
+    {% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('packing_clear') }}" class="quick">
+    <button type="submit">Clear all</button>
+  </form>
+  <details class="fold">
+    <summary>Add or remove items</summary>
+    <div class="card pad">
+      <form method="post" action="{{ url_for('packing_add') }}">
+        <div class="row">
+          <div><label for="pack_label">Item</label><input id="pack_label" type="text" name="label" required placeholder="e.g. Running shoes"></div>
+          <div><label for="pack_section">Section</label>
+            <input id="pack_section" type="text" name="section" list="pack_sections" placeholder="e.g. Clothing">
+            <datalist id="pack_sections">{% for section, rows in packing %}<option value="{{ section }}">{% endfor %}</datalist>
+          </div>
+        </div>
+        <div style="margin-top:14px"><button class="primary" type="submit">Add</button></div>
+      </form>
+      <div class="pack-remove">
+        {% for section, rows in packing %}{% for r in rows %}
+          <form method="post" action="{{ url_for('packing_delete', item_id=r.id) }}">
+            <button type="submit" title="Remove {{ r.label }}">{{ r.label }} ×</button>
+          </form>
+        {% endfor %}{% endfor %}
+      </div>
+    </div>
+  </details>
+</section>
+{% endif %}
+
+<section>
+  {{ ask_box('Travel tab', "e.g. No hotel needed in San Diego. Or: we're driving to Tahoe Dec 18-21.") }}
+</section>
+
+<section>
+  <details class="fold">
+    <summary>Add a trip by hand</summary>
+    <div class="card pad">
+      <form method="post" action="{{ url_for('trip_add') }}">
+        <label for="name">Where</label>
+        <input id="name" type="text" name="name" required placeholder="e.g. Chicago, or Mom's 70th">
+        <div class="row">
+          <div><label for="start_date">From</label><input id="start_date" type="date" name="start_date"></div>
+          <div><label for="end_date">To</label><input id="end_date" type="date" name="end_date"></div>
+        </div>
+        <div style="margin-top:14px"><button class="primary" type="submit">Add trip</button></div>
+      </form>
+      <p class="note" style="margin-top:8px">Useful before anything is booked: the trip then shows what's still missing.
+        Bookings that arrive later by email join it if their dates match.</p>
+    </div>
+  </details>
+</section>
+
+{% if past %}
+<section>
+  <details class="fold">
+    <summary>Past trips <span class="n">{{ past|length }}</span></summary>
+    <div class="card">
+      {% for v in past %}
+        <a class="item" href="{{ url_for('trip_detail', trip_id=v.trip.id) }}">
+          <div class="body">
+            <span class="title">{{ v.trip.name }}</span>
+            <div class="meta"><span>{{ T.date_range(v.start, v.end) }}</span></div>
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
+
+{% if viewer != 'sam' %}
+<section>
+  <form method="post" action="{{ url_for('travel_scan') }}" class="quick">
+    <input type="hidden" name="days" value="7">
+    <button type="submit">Check email now</button>
+  </form>
+  <p class="note" style="margin-top:8px">
+    {% if scanned_at %}Last checked {{ scanned_at[:16]|replace('T', ' ') }}.{% else %}Not checked yet.{% endif %}
+    It reads booking emails (flights, hotels, Airbnb, rental cars, trains), adds them, and
+    updates or crosses out a booking when a change or cancellation arrives. Anything
+    it got wrong can be fixed or deleted on the trip's page. The Telegram bot reads the same list.
+  </p>
+</section>
+{% endif %}
+
+{% endblock %}

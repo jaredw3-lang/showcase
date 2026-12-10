@@ -1,0 +1,133 @@
+{# A task row. Every action is a plain form POST, so the whole app works with
+   JavaScript off — which matters because this is the screen you open when
+   something is already going wrong. #}
+{% macro task_row(t, show_date=True, progress=None, is_step=False) %}
+{# "Late" means a HARD deadline has passed. A soft day you missed is a
+   decision; a deadline you missed is a consequence, and only the second one
+   earns the red row. #}
+{% set late = t.due_date|lateness if t.due_date and t.hard and t.status == 'open' else 0 %}
+{% set slipped = t.due_date|lateness if t.due_date and not t.hard and t.status == 'open' else 0 %}
+<div class="item {{ 'late' if late > 0 }} {{ 'done' if t.status != 'open' }} {{ 'step' if is_step }}">
+  <form method="post" class="tick"
+        action="{{ url_for('task_action', task_id=t.id, action='reopen' if t.status != 'open' else 'done') }}">
+    <button type="submit" class="{{ 'undo' if t.status != 'open' }}"
+            title="{{ 'Reopen' if t.status != 'open' else 'Done' }}">✓</button>
+  </form>
+
+  <div class="body">
+    <a class="title" href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a>
+    <div class="meta">
+      {% if t.area %}<span class="chip">{{ t.area }}</span>{% endif %}
+      {% if late > 0 %}
+        <span class="late-txt">due {{ t.due_date|nice_date }} · {{ late }} day{{ '' if late == 1 else 's' }} late</span>
+      {% else %}
+        {% if show_date and t.due_date %}
+          {% if slipped > 0 %}
+            <span class="warn">you said {{ t.due_date|nice_date }}</span>
+          {% elif t.hard %}
+            {# A hard deadline is a chip, so it is never mistaken for a day
+               you merely picked. #}
+            <span class="chip due">due {{ t.due_date|nice_date }}{% if t.due_time %} · {{ t.due_time }}{% endif %}</span>
+          {% else %}
+            <span>{{ t.due_date|nice_date }}{% if t.due_time %} · {{ t.due_time }}{% endif %}</span>
+          {% endif %}
+        {% elif t.due_time and show_date %}
+          <span>{{ t.due_time }}</span>
+        {% endif %}
+      {% endif %}
+      {% if t.defer_count >= 3 and t.status == 'open' %}
+        <span class="warn">pushed {{ t.defer_count }}×</span>
+      {% endif %}
+      {% if t.est_minutes %}<span>{{ t.est_minutes }} min</span>{% endif %}
+      {% if progress %}
+        <span class="chip">{{ progress[0] }} of {{ progress[1] }} steps done</span>
+      {% endif %}
+      {% if t.source == 'template' %}<span class="chip">repeats</span>{% endif %}
+      {% if t.source == 'email' %}<span class="chip">from email</span>{% endif %}
+      {% if t.snoozed_until and t.snoozed_until > today_iso %}
+        <span>hidden till {{ t.snoozed_until|nice_date }}</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {# A native <details> popover: no JavaScript, and it closes on a second tap. #}
+  <details class="more">
+    <summary aria-label="More actions">⋯</summary>
+    <div class="drawer">
+      {% if t.status == 'open' %}
+        <div class="drawer-label">Do it instead on</div>
+        <form method="post" action="{{ url_for('task_action', task_id=t.id, action='defer') }}">
+          <button name="to" value="tomorrow">Tomorrow</button>
+          <button name="to" value="weekend">Weekend</button>
+          <button name="to" value="week">Next week</button>
+        </form>
+        <form method="post" action="{{ url_for('task_action', task_id=t.id, action='snooze') }}">
+          <button name="to" value="week">Hide for a week</button>
+        </form>
+        <form method="post" action="{{ url_for('task_action', task_id=t.id, action='drop') }}">
+          <button class="danger">Decide not to do it</button>
+        </form>
+      {% endif %}
+      <a class="btn" href="{{ url_for('task_detail', task_id=t.id) }}">Open &amp; edit</a>
+    </div>
+  </details>
+</div>
+{% endmacro %}
+
+
+{% macro event_row(e) %}
+<div class="event">
+  <div class="when">{{ 'all day' if e.all_day else e.starts_at|nice_time }}</div>
+  <div class="what">
+    {{ e.title }}
+    {% if e.location %}<div class="where">{{ e.location.splitlines()[0] }}</div>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+
+{# The whole line is parsed by capture.py, so a date, a time, an area, a size
+   and a note can all be typed in one go without reaching for a field. The hint
+   underneath is the only documentation of that grammar he will ever read, so it
+   stays visible rather than hiding behind a help link. #}
+{# The front page is for reading, not for typing: one line and a door to the
+   dump screen, with the full box and its chips still on /tasks and /capture.
+   Capture is not removed, it is just no longer the first thing on a dashboard. #}
+{% macro quick_add() %}
+<form method="post" action="{{ url_for('task_add') }}" class="addform slim">
+  <div class="add">
+    <input type="text" name="title" placeholder="Something on your mind?" required
+           autocomplete="off" autocapitalize="sentences">
+    <button class="primary" type="submit">Add</button>
+  </div>
+  <div class="quick">
+    <a class="btn" href="{{ url_for('brain_dump') }}">🎙 Say it all out loud →</a>
+  </div>
+</form>
+{% endmacro %}
+
+
+{% macro add_box(step_for=None) %}
+<form method="post" action="{{ url_for('task_add') }}" class="addform">
+  {% if step_for %}<input type="hidden" name="step_for" value="{{ step_for }}">{% endif %}
+  <div class="add">
+    <input type="text" name="title" required autocomplete="off" autocapitalize="sentences"
+           placeholder="{{ 'First step?' if step_for else 'What needs doing?' }}">
+    <button class="primary" type="submit">Add</button>
+  </div>
+  <input type="hidden" name="day" value="">
+  <div class="quick" data-quickdate>
+    <button type="button" data-val="">No day yet</button>
+    <button type="button" data-val="today">Today</button>
+    <button type="button" data-val="tomorrow">Tomorrow</button>
+    <button type="button" data-val="weekend">Weekend</button>
+    <button type="button" data-val="week">Next week</button>
+  </div>
+  <div class="grammar">
+    All in one line. <b>friday</b> is the day you'll do it;
+    <b>by friday</b> makes it a hard deadline.<br>
+    <b>friday</b> · <b>by sep 20</b> · <b>in 3 days</b> · <b>3pm</b> ·
+    <b>#money</b> · <b>~20m</b> · <b>!</b> for today · <b>//</b> before a note
+  </div>
+</form>
+{% endmacro %}

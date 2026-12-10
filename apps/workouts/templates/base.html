@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="{{ app_name }}">
+<meta name="theme-color" content="#ECECE4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111317" media="(prefers-color-scheme: dark)">
+<title>{% block title %}{{ app_name }}{% endblock %}</title>
+<link rel="manifest" href="{{ url_for('manifest') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='icon-192.png') }}">
+<link rel="stylesheet" href="{{ static_url('style.css') }}">
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+<header class="topbar">
+  <a class="brand" href="{{ url_for('home') }}">{{ app_name }}</a>
+  {% block topbar %}{% endblock %}
+  {% if pending.total %}<a class="badge" href="{{ url_for('changes') }}">{{ pending.total }} to review</a>{% endif %}
+</header>
+<main class="wrap">
+  {% with msgs = get_flashed_messages() %}{% if msgs %}
+    <div class="flash">{% for m in msgs %}<p>{{ m }}</p>{% endfor %}</div>
+  {% endif %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<nav class="tabbar">
+  {% set ep = request.endpoint %}
+  <a href="{{ url_for('home') }}" class="{{ 'on' if ep in ('home','session_view','finish') }}">Today</a>
+  <a href="{{ url_for('program', code='A') }}" class="{{ 'on' if ep == 'program' }}">Program</a>
+  <a href="{{ url_for('history') }}" class="{{ 'on' if ep in ('history','lift') }}">History</a>
+  <a href="{{ url_for('coach_view') }}" class="{{ 'on' if ep == 'coach_view' }}">Coach</a>
+  <a href="{{ url_for('notes') }}" class="{{ 'on' if ep in ('notes','page','changes') }}">Notes</a>
+</nav>
+<script src="{{ static_url('app.js') }}" defer></script>
+</body>
+</html>

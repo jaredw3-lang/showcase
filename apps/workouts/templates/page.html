@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }} · {{ app_name }}{% endblock %}
+{% block content %}
+<a class="small" href="{{ url_for('notes') }}">← Notes</a>
+{% if editing %}
+<form method="post" class="edit">
+  <label>Title <input name="title" value="{{ p.title }}"></label>
+  <label>Body <span class="muted small">(## heading, - bullet, **bold**)</span><textarea name="body" rows="24">{{ p.body }}</textarea></label>
+  <button class="btn primary">Save</button> <a href="{{ url_for('page', slug=p.slug) }}">Cancel</a>
+</form>
+{% else %}
+<h1>{{ p.title }}</h1>
+<article class="prose">{{ p.body|md }}</article>
+<a class="btn ghost sm" href="{{ url_for('page', slug=p.slug, edit=1) }}">Edit</a>
+{% endif %}
+{% endblock %}

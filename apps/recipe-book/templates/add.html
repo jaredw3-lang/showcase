@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Add a recipe{% endblock %}
+
+{% block topbar %}
+  <span class="spacer"></span>
+  <a class="btn btn-quiet btn-sm" href="{{ url_for('library') }}">Cancel</a>
+{% endblock %}
+
+{% block content %}
+
+
+<div class="card">
+  <h2>From a photo</h2>
+  <form method="post" action="{{ url_for('add_photo') }}"
+        enctype="multipart/form-data" class="pages-form">
+    {# No `capture` attribute on purpose: it forces the camera open and hides the
+       photo library entirely. Without it iOS offers the choice — Photo Library,
+       Take Photo, Choose File — so a screenshot saved weeks ago works as well as
+       a page you're standing over right now. #}
+    <label class="btn btn-primary photo-btn" style="width:100%">
+      📖 Photo, scan or cookbook page
+      <input type="file" name="photos" accept="image/*,application/pdf,.pdf" multiple hidden>
+    </label>
+    <div class="page-previews"></div>
+    <p class="hint upload-status">
+      Take one now or pick from your library. Recipe runs across two pages? Select
+      both — they're read as one recipe, in order. Works for recipe cards,
+      screenshots and PDF scans too. You review everything before it saves.
+    </p>
+    <button class="btn go" type="submit" style="width:100%; display:none">Read the recipe</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Paste a link</h2>
+  <form method="post" action="{{ url_for('add_link') }}" class="link-form">
+    <div class="row">
+      <input type="url" name="url" placeholder="https://cooking.nytimes.com/…" required>
+      <button class="btn btn-primary" type="submit" style="flex:0 0 auto">Fetch</button>
+    </div>
+    <p class="hint">
+      Most recipe sites publish the recipe as structured data, which is read
+      exactly and costs nothing. Anything that doesn't gets read by Claude.
+    </p>
+  </form>
+</div>
+
+<p class="hint" style="text-align:center; margin:18px 0">or type it in</p>
+
+<form method="post" action="{{ url_for('add_manual') }}">
+
+  <div class="card">
+    <h2>The dish</h2>
+
+    <div class="field">
+      <label for="title">Name</label>
+      <input type="text" id="title" name="title" required autofocus
+             placeholder="Carbonara" autocomplete="off">
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="servings">Serves</label>
+        <input type="text" id="servings" name="servings" placeholder="4">
+      </div>
+      <div class="field">
+        <label for="total_time">Time</label>
+        <input type="text" id="total_time" name="total_time" placeholder="35 min">
+      </div>
+    </div>
+
+    {# Which tab it files under. Defaulting to dinner is right far more often
+       than not, and it's one tap to change on the recipe page. #}
+    <div class="field">
+      <label for="meal_type">Kind of dish</label>
+      <select id="meal_type" name="meal_type">
+        {% for key, label in meals %}
+          <option value="{{ key }}" {{ 'selected' if key == 'main' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    </div>
+
+    <div class="field">
+      <label for="tags">Tags</label>
+      <input type="text" id="tags" name="tags" placeholder="pasta, weeknight, italian">
+      <p class="hint">Comma-separated. Useful later for “what can I make on a Tuesday”.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Where it came from</h2>
+
+    <div class="field">
+      <label for="source_type">Source</label>
+      <select id="source_type" name="source_type">
+        <option value="book">Cookbook</option>
+        <option value="url">Website</option>
+        <option value="card">Recipe card / handwritten</option>
+        <option value="screenshot">Screenshot</option>
+        <option value="original" selected>My own</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="source_name">Book or site</label>
+        <input type="text" id="source_name" name="source_name"
+               placeholder="Essentials of Classic Italian Cooking">
+      </div>
+      <div class="field">
+        <label for="source_detail">Page or author</label>
+        <input type="text" id="source_detail" name="source_detail" placeholder="p.204">
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="source_url">Link</label>
+      <input type="url" id="source_url" name="source_url" placeholder="https://…">
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Recipe</h2>
+
+    <div class="field">
+      <label for="ingredients">Ingredients</label>
+      <textarea id="ingredients" name="ingredients" rows="7"
+                placeholder="400g spaghetti&#10;150g guanciale&#10;3 eggs + 1 yolk&#10;60g pecorino"></textarea>
+      <p class="hint">One per line. Bullets and numbering get stripped automatically.</p>
+    </div>
+
+    <div class="field">
+      <label for="steps">Steps</label>
+      <textarea id="steps" name="steps" rows="8"
+                placeholder="Render the guanciale over low heat until crisp.&#10;Whisk the eggs with the pecorino.&#10;Off the heat, toss with pasta and a splash of the water."></textarea>
+      <p class="hint">One per line.</p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" type="submit" style="width:100%">Save recipe</button>
+
+</form>
+
+{% endblock %}

@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Append one line to today's journal in ~/ai-memory.
+#   log "Sent Alex the dumbbell link; he said he'd already bought them."
+[[ -z "$*" ]] && { echo 'usage: log "what happened"' >&2; exit 1; }
+dir="${AI_MEMORY:-$HOME/ai-memory}/journal"
+mkdir -p "$dir"
+print -r -- "- $(date +%H:%M) $*" >> "$dir/$(date +%F).md"

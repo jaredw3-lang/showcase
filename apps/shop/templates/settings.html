@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Settings · Shop{% endblock %}
+{% block body %}
+<header class="top">
+  <a class="icon" href="/?all" aria-label="Back">‹</a>
+  <div class="top-title"><h1>Settings</h1></div>
+  <span class="icon"></span>
+</header>
+<main class="settings">
+  <section>
+    <h2>About you</h2>
+    <p class="hint">Sizes, what you already own, colors you like. The bot starts every hunt from this.</p>
+    <form method="post">
+      {% for p in profile %}
+      <div class="row"><input name="key" value="{{ p.key }}" aria-label="What"><input name="value" value="{{ p.value }}" aria-label="Value"></div>
+      {% endfor %}
+      <div class="row"><input name="key" placeholder="e.g. Shoe size" aria-label="What"><input name="value" placeholder="10" aria-label="Value"></div>
+      <button class="save">Save</button>
+    </form>
+  </section>
+  <section>
+    <h2>Storage</h2>
+    <p><b>{{ storage.photos }}</b> photos use <b>{{ "%.1f"|format(storage.bytes / 1e6) }} MB</b>.</p>
+    <p class="hint">Kept and bought items keep their photos forever. Photos of skipped items, and of colors you didn't pick, are deleted {{ days }} days after the hunt; the item itself stays as text.
+    {% if would %} {{ would|length }} photos are due to go tonight.{% endif %}</p>
+  </section>
+</main>
+{% endblock %}

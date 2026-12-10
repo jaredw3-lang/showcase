@@ -1,0 +1,10 @@
+{
+  "name": "golf-caddie",
+  "version": "0.1.0",
+  "description": "On-course golf caddie, practice coach and betting games (Wolf, Vegas).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.mjs"
+  },
+  "dependencies": {}
+}

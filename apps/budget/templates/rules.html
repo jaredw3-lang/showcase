@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Rules</h1>
+<p class="muted">When you fix a transaction and tick “do the same for everything containing…”, it lands here and applies to every future import. You can also ask the <a href="{{ url_for('chat_view') }}">chat</a> to add or remove one.</p>
+{% if rules %}
+  <div class="card list">
+    {% for r in rules %}
+      <div class="txrow">
+        <span class="tdesc">“{{ r.pattern }}”</span>
+        <form method="post" class="tamt"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn sm ghost" type="submit">Remove</button></form>
+        <span class="tmeta muted small">→ {{ {'spend': r.category or 'Spending', 'income': 'Money in' + (' · ' + r.category if r.category else ''), 'transfer': 'Ignored (transfer)'}[r.kind] if r.kind else r.category }}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="muted">No rules yet.</p>
+{% endif %}
+{% endblock %}

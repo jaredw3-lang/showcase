@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Sync</h1>
+<div class="card pad">
+  {% if monarch %}
+    <p><strong>Connected to Monarch.</strong> New transactions come in by themselves every few hours.</p>
+    <p class="muted small">
+      {% if last_sync %}Last synced {{ last_sync.strftime('%a %b %-d, %-I:%M %p') }}.{% else %}Not synced yet.{% endif %}
+    </p>
+    {% if last_error %}<p class="err small">Last attempt failed: {{ last_error }}</p>{% endif %}
+    <form method="post" action="{{ url_for('sync_now') }}"><button class="btn primary wide" type="submit">Sync now</button></form>
+  {% else %}
+    <p><strong>Not connected to Monarch yet.</strong></p>
+    <p class="muted small">Connecting signs in once with the Monarch login saved in 1Password.</p>
+  {% endif %}
+</div>
+
+<h2 class="sec">Or upload Chase files</h2>
+<form method="post" enctype="multipart/form-data" class="card pad">
+  <input type="file" name="files" accept=".csv,text/csv" multiple required>
+  <button class="btn primary wide" type="submit">Upload</button>
+  <p class="muted small">You can pick several files at once. Uploading the same days again is fine; anything already here is skipped.</p>
+</form>
+
+<details><summary class="muted small">Getting the files from Chase</summary>
+<ol class="steps">
+  <li>On chase.com (a computer works best), open an account: a credit card or checking.</li>
+  <li>Click the <strong>download</strong> icon above the transaction list.</li>
+  <li>File type <strong>Spreadsheet (Excel, CSV)</strong>; pick a date range; Download.</li>
+  <li>Repeat for each card and checking. Upload them all here.</li>
+</ol>
+<p class="muted small">Keep the file names Chase gives them (like <code>Chase1234_Activity…</code>). The four digits are how the app tells your accounts apart.</p>
+</details>
+
+{% if accounts %}
+  <h2 class="sec">Accounts</h2>
+  <div class="card list">
+    {% for a in accounts %}
+      <div class="txrow">
+        <span class="tdesc">{{ a.name }}</span>
+        <span class="tamt muted small">{{ a.n }} transactions</span>
+        <span class="tmeta muted small">{% if a.first %}{{ a.first|day }} – {{ a.last|day }}{% endif %}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

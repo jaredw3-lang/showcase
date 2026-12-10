@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Projects{% endblock %}
+{% block heading %}Projects{% endblock %}
+{% block subheading %}
+  <div class="sub">What you're building, and where each one was left.</div>
+{% endblock %}
+
+{% macro table(rows, ideas=False) %}
+  <div class="card">
+    <table class="projects">
+      <thead>
+        <tr><th>{{ 'Idea' if ideas else 'Project' }}</th><th class="next">{{ 'What it is' if ideas else 'Next step' }}</th><th class="when">{{ 'Added' if ideas else 'Changed' }}</th></tr>
+      </thead>
+      <tbody>
+        {% for p, git in rows %}
+          <tr onclick="location.href='{{ url_for('project_detail', project_id=p.id) }}'">
+            <td class="name">
+              <a href="{{ url_for('project_detail', project_id=p.id) }}">{{ p.name }}</a>
+              {% if working.get(p.id) in ('busy', 'waiting') %}<span class="tag working">{{ 'working' if working[p.id] == 'busy' else 'needs you' }}</span>{% endif %}
+              {% if p.waiting_on %}<span class="tag waiting">waiting</span>{% endif %}
+              {% if p.status not in ('active', 'idea') %}<span class="tag">{{ p.status }}</span>{% endif %}
+              {% set blurb = p.about if ideas else p.next_step %}
+              {% if blurb %}<span class="next-sm clamp">{{ blurb }}</span>{% endif %}
+            </td>
+            <td class="next"><span class="clamp">{{ blurb or '—' }}</span></td>
+            <td class="when">
+              {%- if ideas %}{{ ago(p.created_at) }}
+              {%- elif git and git.last_at %}{{ ago(git.last_at) }}{% else %}—{% endif -%}
+              {% if git and git.unsaved %}<span class="dot" title="{{ git.unsaved }} unsaved file(s)"></span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}
+
+{% block content %}
+
+<section>
+  <h2>Active <span class="n">{{ active|length }}</span>
+    <a class="h2-action" href="{{ url_for('project_new') }}">+ New</a></h2>
+  {% if active %}{{ table(active) }}{% else %}<div class="card"><div class="empty">Nothing active.</div></div>{% endif %}
+</section>
+
+<section class="ideas">
+  <h2>Ideas <span class="n">{{ ideas|length }}</span>
+    <a class="h2-action" href="{{ url_for('project_new', status='idea') }}"
+       onclick="var f=document.getElementById('idea-add'); f.hidden=!f.hidden; if(!f.hidden) f.name.focus(); return false;">+ Add</a></h2>
+  {% if ideas %}{{ table(ideas, ideas=True) }}{% endif %}
+  {# Hidden until + Add: most ideas arrive by Telegram (cos project-add --status idea). #}
+  <form id="idea-add" hidden method="post" action="{{ url_for('project_add') }}" class="card pad idea-add">
+    <input type="hidden" name="status" value="idea">
+    <input type="text" name="name" required placeholder="A new idea, in a few words">
+    <textarea name="about" rows="2" placeholder="More about it (optional)"></textarea>
+    <div><button class="primary" type="submit">Add idea</button></div>
+  </form>
+</section>
+
+{% if resting %}
+<section class="resting">
+  <h2>Paused &amp; done <span class="n">{{ resting|length }}</span></h2>
+  {{ table(resting) }}
+</section>
+{% endif %}
+
+<p class="note"><span class="dot"></span> means the folder has changes that haven't been saved to git yet.</p>
+
+{% endblock %}

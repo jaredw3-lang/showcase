@@ -1,0 +1,3 @@
+#!/bin/sh
+# Chief of Staff from the terminal / the Telegram bot. See cos.py.
+exec "$(dirname "$0")/.venv/bin/python" "$(dirname "$0")/cos.py" "$@"

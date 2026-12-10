@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Reminders for Alex, delivered as Telegram messages from your bot.
+
+A one-off reminder ("tonight 7pm") is a to-do with a time, so `add` hands it
+to the Chief of Staff app (`cos remind`): it shows on his list there and the
+app pings Telegram at that time. Keeping it here instead hid it from the app,
+twice (2026-10-12, 10-13). Only repeating ones (--repeat daily|weekly) live in
+~/ai-memory/reminders.json, outside any Claude conversation, so clearing or
+restarting the bot never loses one. launchd runs `remind send-due` every
+minute.
+
+  remind add "2026-10-11 14:03" "Tell Sam to Venmo people"
+  remind add "2026-10-12 08:00" "Take vitamins" --repeat daily
+  remind add "2026-10-29 06:45" "book the campsite" --to-bot
+                         (types the text into the bot's own session at that
+                          time, via `voice --task`, so it starts a job itself)
+  remind list
+  remind cancel 3
+  remind send-due        (launchd only)
+"""
+import argparse
+import datetime as dt
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HOME = Path.home()
+MEMORY = Path(os.environ.get("AI_MEMORY", HOME / "ai-memory"))
+STORE = MEMORY / "reminders.json"
+ENV_FILE = HOME / ".claude/channels/telegram/.env"
+COS = os.environ.get("COS_BIN", str(HOME / "code/chief-of-staff/cos"))
+FMT = "%Y-%m-%d %H:%M"
+VOICE = Path(__file__).resolve().parent / "voice"
+REPEATS = {"daily": dt.timedelta(days=1), "weekly": dt.timedelta(weeks=1)}
+
+
+class Store:
+    """reminders.json under an exclusive lock, so the bot and launchd never clobber each other."""
+
+    def __enter__(self):
+        STORE.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = open(STORE.with_suffix(".lock"), "w")
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        self.data = json.loads(STORE.read_text()) if STORE.exists() else {"next_id": 1, "reminders": []}
+        return self.data
+
+    def __exit__(self, exc_type, *_):
+        if exc_type is None:
+            tmp = STORE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, indent=2) + "\n")
+            tmp.replace(STORE)
+        self.lock.close()
+
+
+def parse_when(text):
+    try:
+        return dt.datetime.strptime(text, FMT)
+    except ValueError:
+        sys.exit(f'Could not read "{text}". Use the form "2026-10-11 14:03" (24-hour, Mac local time).')
+
+
+def describe(r):
+    repeat = {"daily": " (every day)", "weekly": " (every week)"}.get(r.get("repeat"), "")
+    bot = " (starts the bot)" if r.get("to_bot") else ""
+    return f"#{r['id']}  {r['when']}{repeat}{bot}  {r['text']}"
+
+
+def to_app(when, text):
+    """A one-off goes on his to-do list in the app, which pings at the time."""
+    out = subprocess.run([COS, "remind", when, text], capture_output=True, text=True)
+    sys.stdout.write(out.stdout)
+    if out.returncode != 0:
+        sys.exit(out.stderr.strip() or "cos remind failed")
+
+
+def cmd_add(args):
+    if args.repeat and args.to_bot:
+        # Repeating bot work lives in Chief of Staff (Scheduled tab) since
+        # 2026-12-07, where Alex can see, pause and approve it.
+        sys.exit("Repeating bot jobs go in Chief of Staff now: "
+                 "~/code/chief-of-staff/cos job-add \"title\" --every daily|weekly|monthly|quarterly|yearly "
+                 "--at HH:MM --task \"...\" (then ask Alex to tap Approve on the Scheduled tab).")
+    when = parse_when(args.when)
+    if when < dt.datetime.now() and not args.repeat:
+        sys.exit(f"{args.when} is already in the past.")
+    if not args.repeat and not args.to_bot:
+        to_app(when.strftime(FMT), args.text)
+        return
+    with Store() as data:
+        r = {"id": data["next_id"], "when": when.strftime(FMT), "text": args.text,
+             "repeat": args.repeat, "created": dt.datetime.now().strftime(FMT)}
+        if args.to_bot:
+            r["to_bot"] = True
+        data["next_id"] += 1
+        data["reminders"].append(r)
+    print("Added", describe(r))
+
+
+def cmd_list(_):
+    with Store() as data:
+        rs = sorted(data["reminders"], key=lambda r: r["when"])
+    print("\n".join(describe(r) for r in rs) if rs else "No reminders pending.")
+
+
+def cmd_cancel(args):
+    with Store() as data:
+        keep = [r for r in data["reminders"] if r["id"] != args.id]
+        if len(keep) == len(data["reminders"]):
+            sys.exit(f"No reminder #{args.id}.")
+        gone = next(r for r in data["reminders"] if r["id"] == args.id)
+        data["reminders"] = keep
+    print("Cancelled", describe(gone))
+
+
+def _env(name):
+    """A setting from the Telegram plugin's .env (launchd jobs have no shell env)."""
+    if os.environ.get(name):
+        return os.environ[name]
+    for line in ENV_FILE.read_text().splitlines():
+        if line.startswith(name + "="):
+            return line.split("=", 1)[1].strip().strip('"')
+    sys.exit(f"No {name} in {ENV_FILE}")
+
+
+def bot_token():
+    return _env("TELEGRAM_BOT_TOKEN")
+
+
+def chat_id():
+    """Your own Telegram user id: the one sender the bot accepts (access.json)."""
+    return _env("TELEGRAM_CHAT_ID")
+
+
+def telegram_send(text):
+    url = f"https://api.telegram.org/bot{bot_token()}/sendMessage"
+    body = urllib.parse.urlencode({"chat_id": chat_id(), "text": text}).encode()
+    with urllib.request.urlopen(url, body, timeout=20) as resp:
+        if not json.load(resp).get("ok"):
+            raise RuntimeError("Telegram refused the message")
+
+
+def bot_send(text):
+    """Type a task into the bot's session; voice exits nonzero if it couldn't."""
+    out = subprocess.run([str(VOICE), "--task", text], capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        raise RuntimeError(out.stdout.strip() or "voice failed")
+
+
+def journal(line):
+    now = dt.datetime.now()
+    path = MEMORY / "journal" / f"{now:%Y-%m-%d}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(f"- {now:%H:%M} {line}\n")
+
+
+def cmd_send_due(_, send=telegram_send, to_bot=bot_send):
+    now = dt.datetime.now()
+    with Store() as data:
+        for r in list(data["reminders"]):
+            when = dt.datetime.strptime(r["when"], FMT)
+            if when > now:
+                continue
+            try:
+                if r.get("to_bot"):
+                    to_bot(r["text"])
+                else:
+                    send(f"⏰ Reminder: {r['text']}")
+            except Exception as e:  # leave it in place; next minute retries
+                print(f"{now:%F %T} send failed for #{r['id']}: {e}", file=sys.stderr)
+                continue
+            journal(f"Started bot task: {r['text']}" if r.get("to_bot")
+                    else f"Reminder sent to Alex: {r['text']}")
+            if r.get("repeat"):
+                while when <= now:
+                    when += REPEATS[r["repeat"]]
+                r["when"] = when.strftime(FMT)
+            else:
+                data["reminders"].remove(r)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="remind", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("when")
+    a.add_argument("text")
+    a.add_argument("--repeat", choices=sorted(REPEATS))
+    a.add_argument("--to-bot", action="store_true",
+                   help="type the text into the bot's session instead of messaging Alex")
+    a.set_defaults(fn=cmd_add)
+    sub.add_parser("list").set_defaults(fn=cmd_list)
+    c = sub.add_parser("cancel")
+    c.add_argument("id", type=int)
+    c.set_defaults(fn=cmd_cancel)
+    sub.add_parser("send-due").set_defaults(fn=cmd_send_due)
+    args = p.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

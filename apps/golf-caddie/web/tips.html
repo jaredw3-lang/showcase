@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14532d">
+<title>My Tips</title>
+<style>
+  :root { --green:#14532d; --green2:#166534; --bg:#f4f1ea; --card:#fff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; }
+  body { font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+         background:var(--bg); color:#1c1c1e; display:flex; flex-direction:column; min-height:100dvh; }
+  header { background:var(--green); color:#fff; padding:max(14px,env(safe-area-inset-top)) 16px 14px 16px;
+           font-weight:600; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header a.back { color:#fff; text-decoration:none; font-size:22px; line-height:1; }
+  header .who { margin-left:auto; font-weight:400; font-size:13px; opacity:.85; }
+  header .out { border:0; background:transparent; color:#fff; font:inherit; font-size:13px;
+                opacity:.85; text-decoration:underline; padding:0 0 0 10px; }
+  nav { display:flex; gap:6px; overflow-x:auto; padding:10px 12px 0; background:var(--bg); -webkit-overflow-scrolling:touch; }
+  nav button { flex:0 0 auto; border:0; background:#e4e0d6; color:#374151; border-radius:999px 999px 0 0;
+               padding:9px 16px; font:inherit; font-size:15px; font-weight:600; }
+  nav button.active { background:var(--card); color:var(--green); box-shadow:0 -1px 2px rgba(0,0,0,.06); }
+  main { flex:1; overflow-y:auto; padding:14px 16px; display:flex; flex-direction:column; gap:14px; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:#6b7280; margin:6px 2px 0; font-weight:700; }
+  .tip { background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(0,0,0,.08); display:flex; gap:10px; align-items:flex-start; }
+  .tip .body { flex:1; }
+  .tip .sit { font-weight:700; color:var(--green); font-size:14px; margin-bottom:2px; }
+  .tip.learned { background:#eef2ee; box-shadow:none; }
+  .del { border:0; background:transparent; color:#b91c1c; font-size:20px; padding:0 4px; flex:0 0 auto; line-height:1; }
+  .up { border:0; background:transparent; color:var(--green); font-size:19px; padding:0 4px; flex:0 0 auto; line-height:1; }
+  .count { display:inline-block; background:#d7ded7; color:var(--green); font-size:11px; font-weight:700;
+           border-radius:999px; padding:2px 7px; margin-left:6px; vertical-align:1px; }
+  .empty { color:#6b7280; font-size:15px; padding:2px 2px; }
+  form.add { background:var(--card); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(0,0,0,.08); display:flex; flex-direction:column; gap:10px; }
+  form.add label { font-size:13px; color:#6b7280; font-weight:600; }
+  input, textarea { width:100%; border:1px solid #d1d5db; border-radius:10px; padding:10px 12px; font:inherit; }
+  textarea { resize:vertical; min-height:64px; }
+  .addbtn { background:var(--green); color:#fff; border:0; border-radius:10px; padding:12px; font-size:17px; font-weight:600; }
+  .addbtn:disabled { opacity:.5; }
+  .peek { color:#6b7280; font-size:13px; text-align:center; padding:2px 0 6px; }
+  .note { color:#6b7280; font-size:13px; text-align:center; padding:4px 0 10px; }
+</style>
+</head>
+<body>
+<header><a class="back" href="/" title="Back to caddie">←</a> ⛳ My Tips <span class="who" id="who"></span>
+  <form method="post" action="/logout" style="display:contents"><button class="out" type="submit">sign out</button></form>
+</header>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<script>
+let data = null;     // full payload from /api/tips
+let active = null;   // name of the currently-selected user tab
+
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+function userByName(name){ return data.users.find(u=>u.name===name); }
+
+function renderTabs(){
+  const tabs = document.getElementById('tabs'); tabs.innerHTML='';
+  data.users.forEach(u=>{
+    const b=document.createElement('button');
+    b.textContent = u.editable ? 'You' : u.label;
+    if(u.name===active) b.className='active';
+    b.onclick = ()=>{ active=u.name; render(); };
+    tabs.appendChild(b);
+  });
+}
+
+function tipRow(u, t, i){
+  const d=document.createElement('div'); d.className='tip';
+  d.innerHTML = '<div class="body"><div class="sit"></div><div class="txt"></div></div>';
+  d.querySelector('.sit').textContent = t.situation;
+  d.querySelector('.txt').textContent = t.cue;
+  if(u.editable){
+    const b=document.createElement('button'); b.className='del'; b.textContent='🗑'; b.title='Delete';
+    b.onclick=()=>del(i); d.appendChild(b);
+  }
+  return d;
+}
+
+function learnedRow(u, t, i){
+  const d=document.createElement('div'); d.className='tip learned';
+  d.innerHTML = '<div class="body"><div class="sit"></div><div class="txt"></div></div>';
+  d.querySelector('.sit').textContent = t.situation;
+  d.querySelector('.txt').textContent = t.cue;
+  if(t.count > 1){
+    const c=document.createElement('span'); c.className='count';
+    c.textContent = t.count+'× confirmed'; c.title='The caddie has heard this one work '+t.count+' times';
+    d.querySelector('.sit').appendChild(c);
+  }
+  if(u.editable){
+    const up=document.createElement('button'); up.className='up'; up.textContent='⬆';
+    up.title='Move up to my tips'; up.onclick=()=>promote(i, t.cue); d.appendChild(up);
+    const b=document.createElement('button'); b.className='del'; b.textContent='🗑';
+    b.title='Forget this'; b.onclick=()=>forget(i, t.cue); d.appendChild(b);
+  }
+  return d;
+}
+
+function render(){
+  renderTabs();
+  const u = userByName(active), main = document.getElementById('main');
+  main.innerHTML='';
+
+  if(u.editable){
+    const form=document.createElement('form'); form.className='add';
+    form.innerHTML =
+      '<div><label>When I… <span style="font-weight:400">(the miss / situation)</span></label>'+
+      '<input id="sit" placeholder="e.g. slice my driver" autocomplete="off"></div>'+
+      '<div><label>…this fixes it <span style="font-weight:400">(the feel / swing thought)</span></label>'+
+      '<textarea id="cue" placeholder="e.g. feel like I swing out to right field, finish low and left"></textarea></div>'+
+      '<button class="addbtn" type="submit">Add tip</button>';
+    form.onsubmit = add;
+    main.appendChild(form);
+  } else {
+    const p=document.createElement('div'); p.className='peek';
+    p.textContent = '👀 '+u.label+"’s tips — read only. Borrow anything that helps!";
+    main.appendChild(p);
+  }
+
+  const h1=document.createElement('h2'); h1.textContent = u.editable ? 'My tips' : u.label+"’s tips";
+  main.appendChild(h1);
+  if(!u.mine.length){ const e=document.createElement('div'); e.className='empty';
+    e.textContent = u.editable ? 'No tips yet — add your first one above.' : 'No tips yet.'; main.appendChild(e); }
+  u.mine.forEach((t,i)=> main.appendChild(tipRow(u,t,i)));
+
+  const h2=document.createElement('h2'); h2.textContent='Caddie learned these'; main.appendChild(h2);
+  if(!u.learned.length){ const e=document.createElement('div'); e.className='empty';
+    e.textContent='Nothing learned yet — the caddie saves fixes here when a cue works mid-round.'; main.appendChild(e); }
+  u.learned.forEach((t,i)=> main.appendChild(learnedRow(u,t,i)));
+
+  const note=document.createElement('div'); note.className='note';
+  note.textContent = u.editable
+    ? 'The caddie reads both lists every round. ⬆ moves one up to your tips — and it does that on its own once it has heard the same cue work 3 times.'
+    : 'The caddie reads all of a player’s tips every round.';
+  main.appendChild(note);
+}
+
+async function load(){
+  const r=await fetch('/api/tips'); data=await r.json();
+  active = data.me;
+  const me = userByName(data.me);
+  document.getElementById('who').textContent = 'signed in as '+(me?me.label:data.me);
+  render();
+}
+
+async function add(e){
+  e.preventDefault();
+  const sit=document.getElementById('sit'), cue=document.getElementById('cue');
+  if(!cue.value.trim()){ cue.focus(); return; }
+  const btn=e.target.querySelector('button'); btn.disabled=true;
+  try{
+    const r=await fetch('/api/tips',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({situation:sit.value, cue:cue.value})});
+    const j=await r.json();
+    if(j.error){ alert(j.error); btn.disabled=false; }
+    else { userByName(data.me).mine=j.mine; render(); }
+  }catch(err){ alert(err.message); btn.disabled=false; }
+}
+
+async function promote(i, cue){
+  const j = await post('/api/learned/promote', {index:i});
+  if(j){ const me=userByName(data.me); me.mine=j.mine; me.learned=j.learned; render(); }
+}
+
+async function forget(i, cue){
+  if(!confirm('Forget this?\n\n'+cue)) return;
+  const j = await post('/api/learned/delete', {index:i});
+  if(j){ userByName(data.me).learned=j.learned; render(); }
+}
+
+async function post(url, body){
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body)});
+    const j=await r.json();
+    if(j.error){ alert(j.error); return null; }
+    return j;
+  }catch(err){ alert(err.message); return null; }
+}
+
+async function del(i){
+  const r=await fetch('/api/tips/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({index:i})});
+  const j=await r.json();
+  if(j.error){ alert(j.error); } else { userByName(data.me).mine=j.mine; render(); }
+}
+
+load();
+</script>
+</body>
+</html>
